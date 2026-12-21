@@ -1,0 +1,1 @@
+-- PIXEL ROYALE: intentionally empty. Overrides Roblox's default Animate script (no health regen / no default rig animations).

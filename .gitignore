@@ -1,0 +1,16 @@
+# Roblox Studio
+*.rbxl
+*.rbxlx
+*.lock
+sourcemap.json
+
+# Editors and systems
+.vscode/
+.claude/
+.DS_Store
+Thumbs.db
+
+# Never commit secrets
+.env
+*.key
+*.pem

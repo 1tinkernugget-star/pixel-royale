@@ -1,0 +1,58 @@
+{
+  "name": "Pixel Royale",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$path": "src/ReplicatedStorage",
+      "$ignoreUnknownInstances": true
+    },
+    "ReplicatedFirst": {
+      "$path": "src/ReplicatedFirst",
+      "$ignoreUnknownInstances": true
+    },
+    "ServerScriptService": {
+      "$path": "src/ServerScriptService",
+      "$ignoreUnknownInstances": true
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "CameraMaxZoomDistance": 128,
+        "CharacterJumpPower": 0,
+        "CharacterWalkSpeed": 22,
+        "EnableMouseLockOption": false,
+        "LoadCharacterAppearance": false
+      },
+      "StarterCharacter": {
+        "$path": "src/StarterPlayer/StarterCharacter.rbxm"
+      },
+      "StarterPlayerScripts": {
+        "$path": "src/StarterPlayer/StarterPlayerScripts",
+        "$ignoreUnknownInstances": true
+      },
+      "StarterCharacterScripts": {
+        "$path": "src/StarterPlayer/StarterCharacterScripts",
+        "$ignoreUnknownInstances": true
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "Ambient": [0.588235, 0.588235, 0.666667],
+        "OutdoorAmbient": [0.705882, 0.705882, 0.784314],
+        "Brightness": 2,
+        "ClockTime": 13,
+        "GeographicLatitude": 0,
+        "GlobalShadows": false,
+        "ShadowSoftness": 0.2
+      },
+      "Sky": { "$path": "src/Lighting/Sky.rbxm" },
+      "SunRays": { "$path": "src/Lighting/SunRays.rbxm" },
+      "Atmosphere": { "$path": "src/Lighting/Atmosphere.rbxm" },
+      "Bloom": { "$path": "src/Lighting/Bloom.rbxm" },
+      "DepthOfField": { "$path": "src/Lighting/DepthOfField.rbxm" }
+    }
+  }
+}
