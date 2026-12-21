@@ -2,6 +2,7 @@
 -- Side-effect free at require time. Shared modules are required lazily inside functions.
 local TweenService = game:GetService('TweenService')
 local ReplicatedStorage = game:GetService('ReplicatedStorage')
+local UserInputService = game:GetService('UserInputService')
 
 local Theme = require(script.Parent.Theme)
 local Colors = Theme.Colors
@@ -116,6 +117,16 @@ local function lazyRequire(key, getModule)
         return mod
     end
     return nil
+end
+
+-- Plays a UI cue (AudioCue, ARCHITECTURE 75). Never errors; silent when AudioCue is not there.
+function UIKit.Cue(name)
+    local cue = lazyRequire('AudioCue', function()
+        return require(ReplicatedStorage.PixelRoyale.AudioCue)
+    end)
+    if cue and type(cue.Play) == 'function' then
+        pcall(cue.Play, name)
+    end
 end
 
 function UIKit.Config(name)
@@ -340,11 +351,25 @@ function UIKit.Button(props)
         end
         UIKit.Tween(face, { BackgroundColor3 = color, Position = UDim2.fromOffset(0, offsetY) }, Theme.TweenTime.Button, style or Enum.EasingStyle.Quad)
     end
-    face.MouseEnter:Connect(function() hovered = true; refresh() end)
+    -- Sounds: Sound = false silences the button; a name (UiTab, UiBack, UiToggle) replaces the default click.
+    -- Hover ticks only with a mouse; gamepad selection ticks too.
+    local sound = props.Sound
+    face.MouseEnter:Connect(function()
+        hovered = true
+        refresh()
+        if sound ~= false and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then UIKit.Cue('UiHover') end
+    end)
+    face.Activated:Connect(function()
+        if sound ~= false and container:GetAttribute('Disabled') ~= true then UIKit.Cue(sound or 'UiClick') end
+    end)
     face.MouseLeave:Connect(function() hovered = false; pressed = false; refresh() end)
     face.MouseButton1Down:Connect(function() pressed = true; refresh() end)
     face.MouseButton1Up:Connect(function() pressed = false; refresh(Enum.EasingStyle.Back) end)
-    face.SelectionGained:Connect(function() selected = true; refresh() end)
+    face.SelectionGained:Connect(function()
+        selected = true
+        refresh()
+        if sound ~= false then UIKit.Cue('UiHover') end
+    end)
     face.SelectionLost:Connect(function() selected = false; pressed = false; refresh() end)
     container:GetAttributeChangedSignal('BaseColor'):Connect(function() refresh() end)
     container:GetAttributeChangedSignal('Disabled'):Connect(function() refresh() end)
@@ -474,6 +499,35 @@ local function hudScale()
     return 1
 end
 
+local HUD_MIN_W = 1330 -- logical px the desktop HUD needs (health box, hotbar, materials)
+
+-- Biggest HUD size (percent, steps of 10) that fits this screen: a phone takes at most the phoneMax of the setting (100),
+-- other screens grow while the health box, the hotbar and the materials still fit side by side. The settings slider ends here.
+function UIKit.HudMax(): number
+    if UIKit.IsPhone() then
+        local cfg = lazyRequire('SettingsConfig', function()
+            return require(ReplicatedStorage.PixelRoyale.Config.SettingsConfig)
+        end)
+        for _, def in ipairs(cfg and cfg.Settings or {}) do
+            if def.key == 'HudScale' and type(def.phoneMax) == 'number' then return def.phoneMax end
+        end
+        return 100
+    end
+    local vp = UIKit.Viewport()
+    local base = UIKit.Clamp(vp.Y / 900, 0.55, 1.4)
+    return math.clamp(math.floor(vp.X / HUD_MIN_W / base * 10 + 0.01) * 10, 100, 120)
+end
+
+-- HUD size from the settings (HudScale, percent, 80..120), at most what fits this screen.
+local function hudSetting()
+    local state = lazyRequire('SettingsState', function()
+        return require(ReplicatedStorage.PixelRoyale.SettingsState)
+    end)
+    local value = state and state.Get('HudScale') or 100
+    if type(value) ~= 'number' then value = 100 end
+    return math.min(value, UIKit.HudMax()) / 100
+end
+
 -- ScreenGui with a UIScale = clamp(viewportY / 900, 0.55, 1.4) * GameConfig.HUDScale.
 -- Interactive guis use ScreenInsets CoreUISafeInsets (ARCHITECTURE 29). options.FullScreen = true makes a
 -- full-screen art gui instead: ScreenInsets None and no UIScale, so backgrounds reach every edge.
@@ -498,9 +552,12 @@ function UIKit.ScreenGui(name, playerGui, options)
         return gui, scale
     end
 
+    -- Options.Hud = true: the HUD size setting (HudScale) instead of GameConfig.HUDScale; it follows the setting live.
+    local hud = type(options) == 'table' and options.Hud == true
     local cameraConn
     local function update()
-        scale.Scale = UIKit.Clamp(viewportY() / 900, 0.55, 1.4) * hudScale()
+        local base = UIKit.Clamp(viewportY() / 900, 0.55, 1.4)
+        scale.Scale = base * (if hud then hudSetting() else hudScale())
     end
     local function bindCamera()
         if cameraConn then
@@ -516,6 +573,18 @@ function UIKit.ScreenGui(name, playerGui, options)
     bindCamera()
     workspace:GetPropertyChangedSignal('CurrentCamera'):Connect(bindCamera)
     UIKit.OnViewport(update)
+    if hud then
+        local state = lazyRequire('SettingsState', function()
+            return require(ReplicatedStorage.PixelRoyale.SettingsState)
+        end)
+        if state and state.Changed then
+            local conn = state.Changed:Connect(function(key)
+                if key == 'HudScale' then update() end
+            end)
+            gui.Destroying:Connect(function() conn:Disconnect() end)
+        end
+        update()
+    end
     gui.Parent = playerGui
     return gui, scale
 end

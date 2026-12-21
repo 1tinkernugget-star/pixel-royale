@@ -38,11 +38,6 @@ local function buildConfig()
 	end)
 end
 
-local function keybinds()
-	return lazy('Keybinds', function()
-		return require(ReplicatedStorage.PixelRoyale.Config.Keybinds)
-	end)
-end
 
 local function materialSpec(mat)
 	local cfg = buildConfig()
@@ -69,9 +64,13 @@ function BuildBanner.new(parent, registry, hotbar)
 	self.Material = nil
 	self.Snapshot = nil
 	self.LastReason = nil
-	local keys = keybinds()
-	self.ToggleList = keys and keys.BuildToggle
-	self.NextList = keys and keys.MaterialNext
+	-- Hints read the live bindings (InputController.ActionKeys) and refresh when they change.
+	local input = registry and registry.InputController
+	if input and input.BindingsChanged then
+		self.BindConn = input.BindingsChanged:Connect(function()
+			self:Refresh()
+		end)
+	end
 
 	local root = UIKit.Frame({ Name = 'BuildBanner', Size = UDim2.new(1, 0, 0, BAR_H), Transparency = 1, LayoutOrder = 4, ZIndex = 6, Parent = parent })
 	root.Visible = false
@@ -83,6 +82,13 @@ function BuildBanner.new(parent, registry, hotbar)
 	self.Reason.Visible = false
 	self.Root = root
 	return self
+end
+
+-- Live bindings of an action (InputController.ActionKeys), or {}.
+function BuildBanner:_keys(id: string)
+	local input = self.Registry and self.Registry.InputController
+	local keys = input and input.ActionKeys
+	return (keys and keys[id]) or {}
 end
 
 -- Text: BUILD MODE - WOOD (10)  [Q] EXIT  [F] SWITCH (touch: TAP EXIT  TAP SWITCH). Cost turns red when short.
@@ -104,8 +110,8 @@ function BuildBanner:_refreshText()
 		costColor = have < cost and Colors.Red or Colors.Gold
 	end
 	local mode = Hotbar.Mode()
-	local exitGlyph = mode == 'Touch' and 'TAP EXIT' or ('[' .. Hotbar.Glyph(self.ToggleList, mode, 'Q') .. '] EXIT')
-	local switchGlyph = mode == 'Touch' and 'TAP SWITCH' or ('[' .. Hotbar.Glyph(self.NextList, mode, 'F') .. '] SWITCH')
+	local exitGlyph = mode == 'Touch' and 'TAP EXIT' or (Hotbar.Hint(self:_keys('BuildToggle'), mode) .. 'EXIT')
+	local switchGlyph = mode == 'Touch' and 'TAP SWITCH' or (Hotbar.Hint(self:_keys('MaterialNext'), mode) .. 'SWITCH')
 	self.Label.Text = string.format('BUILD MODE \u{2014} <font color="#%s">%s</font> (<font color="#%s">%s</font>)  %s  %s', Colors.Gold:ToHex(), name, costColor:ToHex(), costText, exitGlyph, switchGlyph)
 end
 

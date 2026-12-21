@@ -1,4 +1,5 @@
--- Key bindings: each action lists its accepted KeyCodes.
+-- Default key bindings: each action lists its accepted KeyCodes. Players change them in the settings menu (Config.SettingsConfig
+-- .ActionGroups, SettingsCore.BuildBindings), so show key hints from InputController.ActionKeys, never from this table.
 return {
 	ZoomIn = { Enum.KeyCode.Equals, Enum.KeyCode.KeypadPlus, Enum.KeyCode.DPadUp },
 	ZoomOut = { Enum.KeyCode.Minus, Enum.KeyCode.KeypadMinus, Enum.KeyCode.DPadDown },
@@ -24,4 +25,5 @@ return {
 	-- Movement (MovementController): hold Shift to sprint (gamepad: click L3 to toggle), C / Ctrl / L2 to slide.
 	Sprint = { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 },
 	Slide = { Enum.KeyCode.C, Enum.KeyCode.LeftControl, Enum.KeyCode.ButtonL2 },
+	OpenSettings = { Enum.KeyCode.P, Enum.KeyCode.ButtonSelect },
 }

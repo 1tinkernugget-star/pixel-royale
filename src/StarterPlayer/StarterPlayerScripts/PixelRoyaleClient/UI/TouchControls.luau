@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+local Signal = require(ReplicatedStorage:WaitForChild("PixelRoyale"):WaitForChild("Util"):WaitForChild("Signal"))
 
 local TouchControls = {
 	Name = "TouchControls",
@@ -20,6 +21,9 @@ local FIRE_DEFLECT = 0.35         -- deflection (fraction of the radius) that ho
 local AIM_MIN_DEFLECT = 0.06      -- smaller drags keep the previous aim
 local BUTTON_SIZE = 56            -- >= 48 px tap target (56 px on phone)
 local BUTTON_DEPTH = 4
+local ROW_Y = 62                  -- centre of the bottom button row above the screen edge
+local PHONE_BAND = 70             -- top of the hotbar above the screen edge on a phone (effective px)
+local DESKTOP_BAND = 128          -- the same on a tablet (logical px)
 -- Centre offsets from the bottom-right corner of the GUI (effective px). Compact cluster in the lower-right corner:
 -- a 2x2 button grid sits left of the 120 px aim stick. Layout on the phone GUI (750 x 324 effective, UIScale 0.55):
 -- stick centre (676, 254) box x 616-736 y 194-314; BUILD / MAT centres y 196, USE / RELOAD centres y 262 at x 520 / 582
@@ -39,6 +43,29 @@ local function isPress(input)
 	return kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1
 end
 
+-- Value of a setting in force (SettingsState); the default while the state is not there.
+local function setting(key, default)
+	local ok, State = pcall(function()
+		return require(ReplicatedStorage.PixelRoyale.SettingsState)
+	end)
+	if ok and State then
+		local v = State.Get(key)
+		if v ~= nil then
+			return v
+		end
+	end
+	return default
+end
+
+-- TouchSize (80..140 %) scales the stick and the buttons; TouchOpacity (30..100 %) sets how solid they are.
+local function sizeFactor()
+	return math.clamp(setting("TouchSize", 100), 80, 140) / 100
+end
+
+local function opacityOf()
+	return math.clamp(setting("TouchOpacity", 100), 30, 100) / 100
+end
+
 function TouchControls:Init(registry, playerGui)
 	self.Registry = registry
 	self.Input = registry and registry.InputController
@@ -48,6 +75,10 @@ function TouchControls:Init(registry, playerGui)
 	self.Theme = require(uiFolder:WaitForChild("Theme"))
 	self.UIKit = require(uiFolder:WaitForChild("UIKit"))
 	self.WantVisible = true
+	self.Editing = false       -- the layout editor is open (UI.TouchEditor)
+	self.PosPreview = nil      -- positions just saved in the editor, until the setting is in force
+	self.LastReserved = nil
+	self.LayoutChanged = Signal.new() -- fires with GetReservedLeft() when the cluster moves or resizes
 	self.held = {}           -- InputObject -> { kind = "Stick" } or { kind = "Button", button = btn }
 	self.stickInput = nil
 	self.buttons = {}
@@ -116,7 +147,7 @@ function TouchControls:_buildStick(gui)
 	self.knob = knob
 
 	base.InputBegan:Connect(function(input)
-		if not isPress(input) or self.stickInput or self.held[input] then
+		if self.Editing or not isPress(input) or self.stickInput or self.held[input] then
 			return
 		end
 		self.stickInput = input
@@ -171,7 +202,7 @@ function TouchControls:_buildButton(gui, def)
 	table.insert(self.buttons, btn)
 
 	face.InputBegan:Connect(function(input)
-		if not isPress(input) or self.held[input] then
+		if self.Editing or not isPress(input) or self.held[input] then
 			return
 		end
 		self.held[input] = { kind = "Button", button = btn }
@@ -262,17 +293,158 @@ function TouchControls:_releaseAll()
 	end
 end
 
--- Sizes and positions in logical units (effective px / UIScale).
+-- Saved centre of one control (px from the bottom-right corner at button size 100 %): the editor's preview, else the
+-- setting in force. The whole layout grows with TouchSize from that corner, so bigger buttons never overlap.
+function TouchControls:_savedPos(name: string)
+	local map = self.PosPreview
+	if map == nil then
+		map = setting("TouchPos", nil)
+	end
+	local p = if type(map) == "table" then map[name] else nil
+	if type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" then
+		return Vector2.new(p[1], p[2])
+	end
+	return nil
+end
+
+-- The part of the screen the controls may use (px): this ScreenGui, or, while it is off, the viewport without the top bar.
+function TouchControls:_area(): Vector2
+	local size = self.Gui and self.Gui.Enabled and self.Gui.AbsoluteSize or Vector2.zero
+	if size.X > 1 and size.Y > 1 then
+		return size
+	end
+	local vp = self.UIKit.Viewport()
+	return Vector2.new(vp.X, vp.Y - game:GetService("GuiService").TopbarInset.Max.Y)
+end
+
+-- Layout <-> screen: a control's centre at size 100 % grows with TouchSize from the corner. On a phone the buttons (not the
+-- stick) of a bigger layout also move up a little, so the bottom row stands on the hotbar instead of pushing it away.
+function TouchControls:_raise(name: string): number
+	local k = sizeFactor()
+	if name == "AimStick" or k <= 1 or not self.UIKit.IsPhone() then
+		return 0
+	end
+	return PHONE_BAND + 2 + (BUTTON_SIZE / 2 - ROW_Y) * k
+end
+
+function TouchControls:_toScreen(name: string, p: Vector2): Vector2
+	return p * sizeFactor() + Vector2.new(0, self:_raise(name))
+end
+
+function TouchControls:_fromScreen(name: string, x: number, y: number): (number, number)
+	local k = sizeFactor()
+	return math.max(0, math.floor(x / k + 0.5)), math.max(0, math.floor((y - self:_raise(name)) / k + 0.5))
+end
+
+-- Every control with its effective centre (from the bottom-right, kept on the screen) and size.
+function TouchControls:_geometry()
+	local k = sizeFactor()
+	local vp = self:_area()
+	local list = {}
+	local function add(name: string, base: Vector2, size: number)
+		local c = self:_toScreen(name, self:_savedPos(name) or base)
+		local h = size / 2
+		table.insert(list, {
+			name = name,
+			size = size,
+			h = h,
+			cx = math.clamp(c.X, h, math.max(h, vp.X - h)),
+			cy = math.clamp(c.Y, h, math.max(h, vp.Y - h)),
+		})
+	end
+	add("AimStick", STICK_CENTER, STICK_SIZE * k)
+	for _, def in BUTTONS do
+		add(def.name, def.at, BUTTON_SIZE * k)
+	end
+	return list
+end
+
+-- Sizes and positions in logical units (effective px / UIScale). Runs whether or not the screen is shown, so the HUD
+-- band can read GetReservedLeft at any time.
 function TouchControls:_layout()
 	local s = self:_scale()
-	self.stick.Size = UDim2.fromOffset(STICK_SIZE / s, STICK_SIZE / s)
-	self.stick.Position = UDim2.new(1, -STICK_CENTER.X / s, 1, -STICK_CENTER.Y / s)
-	self.knob.Size = UDim2.fromOffset(KNOB_SIZE / s, KNOB_SIZE / s)
-	local size = UDim2.fromOffset(BUTTON_SIZE / s, BUTTON_SIZE / s)
-	for _, btn in self.buttons do
-		btn.container.Size = size
-		btn.container.Position = UDim2.new(1, -btn.def.at.X / s, 1, -btn.def.at.Y / s)
+	local k = sizeFactor()
+	local alpha = opacityOf()
+	local byName = {}
+	for _, g in self:_geometry() do
+		byName[g.name] = g
 	end
+	local st = byName.AimStick
+	self.stick.Size = UDim2.fromOffset(st.size / s, st.size / s)
+	self.stick.Position = UDim2.new(1, -st.cx / s, 1, -st.cy / s)
+	self.stick.BackgroundTransparency = 1 - 0.8 * alpha
+	self.knob.Size = UDim2.fromOffset(KNOB_SIZE * k / s, KNOB_SIZE * k / s)
+	self.knob.BackgroundTransparency = 1 - alpha
+	for _, btn in self.buttons do
+		local g = byName[btn.def.name]
+		btn.container.Size = UDim2.fromOffset(g.size / s, g.size / s)
+		btn.container.Position = UDim2.new(1, -g.cx / s, 1, -g.cy / s)
+		btn.face.BackgroundTransparency = 1 - alpha
+		btn.face.TextTransparency = 1 - alpha
+		if btn.count == 0 then
+			btn.shadow.BackgroundTransparency = 1 - alpha * 0.6
+		end
+	end
+	local reserved = self:GetReservedLeft()
+	if reserved ~= self.LastReserved then
+		self.LastReserved = reserved
+		self.LayoutChanged:Fire(reserved)
+	end
+end
+
+-- Effective px from the right edge that the controls take beside the hotbar: only those that reach down into its band count.
+-- At the default layout this is 320 (the SLIDE button).
+function TouchControls:GetReservedLeft(): number
+	local reserved = 0
+	local band = if self.UIKit.IsPhone() then PHONE_BAND else DESKTOP_BAND * self:_scale()
+	for _, g in self:_geometry() do
+		if g.cy - g.h < band then
+			reserved = math.max(reserved, g.cx + g.h)
+		end
+	end
+	return reserved
+end
+
+-- Opens the layout editor (UI.TouchEditor). onDone(action, map) runs once: 'save' (map = saved positions or nil for
+-- the defaults) or 'cancel'. The controls are hidden while the editor is open.
+function TouchControls:BeginEdit(onDone)
+	if self.Editing or self.Gui == nil then
+		return
+	end
+	local TouchEditor = require(script.Parent:WaitForChild("TouchEditor"))
+	self.Editing = true
+	self:_releaseAll()
+	self.Gui.Enabled = false
+	local C = self.Theme.Colors
+	local geo = {}
+	for _, g in self:_geometry() do
+		geo[g.name] = g
+	end
+	local items = {}
+	local function add(name: string, text: string, color, base: Vector2)
+		local g = geo[name]
+		local d = self:_toScreen(name, base)
+		table.insert(items, { name = name, text = text, color = color, size = g.size, cx = g.cx, cy = g.cy, dx = d.X, dy = d.Y })
+	end
+	add("AimStick", "AIM", C.InnerFill, STICK_CENTER)
+	for _, def in BUTTONS do
+		add(def.name, def.text, C[def.color] or C.Purple, def.at)
+	end
+	TouchEditor.Open(self.Gui.Parent, items, function(action: string, map)
+		self.Editing = false
+		if action == "save" then
+			-- Back to button size 100 %, whole px (what the setting keeps).
+			for name, p in map or {} do
+				p[1], p[2] = self:_fromScreen(name, p[1], p[2])
+			end
+			self.PosPreview = map or {}
+		end
+		self:_layout()
+		self:_refresh()
+		if onDone then
+			pcall(onDone, action, map)
+		end
+	end)
 end
 
 -- Shows the screen only while Alive, in Touch mode, and not hidden by SetVisible(false).
@@ -283,7 +455,7 @@ function TouchControls:_refresh()
 	local player = Players.LocalPlayer
 	local alive = player ~= nil and player:GetAttribute(self.Constants.PlayerAttr.Alive) == true
 	local touch = self.Input ~= nil and self.Input.PreferredInput == Enum.PreferredInput.Touch
-	local show = self.WantVisible and alive and touch
+	local show = self.WantVisible and alive and touch and not self.Editing
 	if not show then
 		self:_releaseAll()
 	end
@@ -294,6 +466,10 @@ function TouchControls:_refresh()
 end
 
 function TouchControls:Start()
+	-- A ScreenGui that was off learns its real size only after it is shown.
+	self.Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_layout()
+	end)
 	local player = Players.LocalPlayer
 	if player then
 		player:GetAttributeChangedSignal(self.Constants.PlayerAttr.Alive):Connect(function()
@@ -344,6 +520,19 @@ function TouchControls:Start()
 	bindViewport()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindViewport)
 
+	-- Touch size, opacity and layout apply as soon as they are in force.
+	local okState, State = pcall(function()
+		return require(ReplicatedStorage.PixelRoyale.SettingsState)
+	end)
+	if okState and State and State.Changed then
+		State.Changed:Connect(function(key)
+			if key == "TouchPos" or key == "TouchSize" or key == "TouchOpacity" then
+				self.PosPreview = nil
+				self:_layout()
+			end
+		end)
+	end
+	self:_layout()
 	self:_refresh()
 end
 

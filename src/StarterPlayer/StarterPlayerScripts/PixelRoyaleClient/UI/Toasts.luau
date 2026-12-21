@@ -4,6 +4,7 @@
 local Theme = require(script.Parent.Theme)
 local UIKit = require(script.Parent.UIKit)
 local Colors = Theme.Colors
+local AudioCue = require(game:GetService('ReplicatedStorage').PixelRoyale.AudioCue)
 
 local MAX_VISIBLE = 3
 local MAX_QUEUE = 10
@@ -21,6 +22,9 @@ local FADE_TIME = 0.25 -- toast fade out
 local PHONE_TOAST_W = 400
 local PHONE_TOAST_H = 60 -- 2 lines of 26 px (52) with a little air; three toasts end above the lobby mode row
 local PHONE_TOP = 84
+
+-- These messages arrive with a match sound of their own (MatchStart, StormWarning): the toast stays silent.
+local HAS_OWN_SOUND = { ['Match starting!'] = true, ['Storm shrinking!'] = true }
 
 local STYLES = {
     info = { Accent = Colors.Blue, Text = Colors.White },
@@ -94,11 +98,14 @@ function Toasts:Layout()
         self.List.HorizontalAlignment = Enum.HorizontalAlignment.Right
         self.List.VerticalAlignment = Enum.VerticalAlignment.Top
     end
-    if phone then
-        self.Stack.Position = UDim2.new(1, -24, 0, PHONE_TOP)
-        return
-    end
-    self.Stack.Position = UDim2.new(1, -24, 0, TOP_PAD + CHIP_H + TOAST_GAP)
+    -- In a match the settings gear sits at the right edge under the chips: the toasts stay left of it and follow the HUD size.
+    local own = if self.ScaleObj and self.ScaleObj.Scale > 0 then self.ScaleObj.Scale else 1
+    local hud = self.Gui.Parent and self.Gui.Parent:FindFirstChild('PR_HUD')
+    local hudScale = hud and hud:FindFirstChild('PRScale')
+    local ratio = if hudScale and hudScale.Scale > 0 then hudScale.Scale / own else 1
+    local gearPx = math.max(if game:GetService('UserInputService').PreferredInput == Enum.PreferredInput.Touch then 56 else 44, 48 * own)
+    local right = -(24 * ratio + gearPx / own + TOAST_GAP)
+    self.Stack.Position = UDim2.new(1, right, 0, (if phone then PHONE_TOP else TOP_PAD + CHIP_H + TOAST_GAP) * ratio)
 end
 
 -- 'bottom' or 'top'. Driven by UIController: bottom while the lobby (shop included) is shown.
@@ -136,11 +143,14 @@ end
 function Toasts:_pump()
     while #self.Queue > 0 and liveCount(self.Stack) < MAX_VISIBLE do
         local item = table.remove(self.Queue, 1)
-        self:_spawn(item.text, item.style, item.life)
+        self:_spawn(item.text, item.style, item.life, item.cue)
     end
 end
 
-function Toasts:_spawn(text, style, life)
+function Toasts:_spawn(text, style, life, cue)
+    if not HAS_OWN_SOUND[text] then
+        AudioCue.Play(cue or (style == 'bad' and 'UiError' or 'UiNotify'))
+    end
     local look = STYLES[style] or STYLES.info
     sequence += 1
     local wrapper = Instance.new('CanvasGroup')
@@ -165,8 +175,8 @@ function Toasts:_spawn(text, style, life)
     end)
 end
 
--- text, style (good / bad / info / gold), duration in seconds (optional, default 2.5).
-function Toasts:Show(text, style, duration)
+-- text, style (good / bad / info / gold), duration in seconds (optional, default 2.5), cue = its sound (optional).
+function Toasts:Show(text, style, duration, cue)
     if not self.Stack then
         return
     end
@@ -175,16 +185,23 @@ function Toasts:Show(text, style, duration)
     end
     local life = math.max(0.5, tonumber(duration) or DEFAULT_LIFE)
     if liveCount(self.Stack) >= MAX_VISIBLE then
-        table.insert(self.Queue, { text = tostring(text), style = style, life = life })
+        table.insert(self.Queue, { text = tostring(text), style = style, life = life, cue = cue })
         while #self.Queue > MAX_QUEUE do
             table.remove(self.Queue, 1)
         end
         return
     end
-    self:_spawn(tostring(text), style, life)
+    self:_spawn(tostring(text), style, life, cue)
 end
 
 function Toasts:Start()
+    -- HUD size (setting) and input device move the match placement.
+    local hud = self.Gui.Parent and self.Gui.Parent:FindFirstChild('PR_HUD')
+    local hudScale = hud and hud:FindFirstChild('PRScale')
+    if hudScale then
+        hudScale:GetPropertyChangedSignal('Scale'):Connect(function() self:Layout() end)
+    end
+    game:GetService('UserInputService'):GetPropertyChangedSignal('PreferredInput'):Connect(function() self:Layout() end)
     task.spawn(function()
         local ev = UIKit.RemoteEvent('Notify')
         if ev then

@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage')
 local UserInputService = game:GetService('UserInputService')
 
 local Theme = require(script.Parent.Theme)
+local KeyNames = require(script.Parent.KeyNames)
+local SettingsCore = require(ReplicatedStorage.PixelRoyale.SettingsCore)
 local UIKit = require(script.Parent.UIKit)
 local Colors = Theme.Colors
 
@@ -27,7 +29,7 @@ local SLOT_SIZE = 96
 local SLOT_RAISE = 6
 local SLOT_GAP = 8
 local STACK_WIDTH = 800
-local PROMPT_WIDTH = 760
+local PROMPT_WIDTH = 616 -- as wide as the six slots, so it never reaches the health box
 local ICON_MAX = 62
 local RAISE_TIME = 0.08
 local NAVY = Color3.fromRGB(16, 18, 40)
@@ -44,12 +46,6 @@ local FALLBACK_RARITY = {
 }
 local FALLBACK_AMMO = { PixelPistol = 'Light', RapidRepeater = 'Light', BurstBlaster = 'Medium', ScatterCannon = 'Shells', LongLaser = 'Heavy' }
 
-local BUTTON_SHORT = {
-	ButtonA = 'A', ButtonB = 'B', ButtonX = 'X', ButtonY = 'Y',
-	ButtonL1 = 'LB', ButtonR1 = 'RB', ButtonL2 = 'LT', ButtonR2 = 'RT',
-	ButtonL3 = 'L3', ButtonR3 = 'R3', ButtonStart = 'MENU', ButtonSelect = 'VIEW',
-	DPadUp = 'DPAD U', DPadDown = 'DPAD D', DPadLeft = 'DPAD L', DPadRight = 'DPAD R',
-}
 
 local cache = {}
 local function lazy(key, getModule)
@@ -74,11 +70,6 @@ local function spriteRenderer()
 	end)
 end
 
-local function keybinds()
-	return lazy('Keybinds', function()
-		return require(ReplicatedStorage.PixelRoyale.Config.Keybinds)
-	end)
-end
 
 local function rarityColor(rarity)
 	local cfg = itemConfig()
@@ -236,32 +227,51 @@ function Hotbar.Mode()
 	return 'Keyboard'
 end
 
--- Label for a binding list in a mode: keyboard = first key (not a pad button), gamepad = first pad button (short name),
--- touch = 'TAP'. Falls back to fallbackKey when the list has no match for the mode.
+-- Short label of the first key of a binding list for a mode (KeyNames.Short): keyboard = first keyboard or mouse key,
+-- gamepad = first pad button, touch = 'TAP'. '' when the list has no key for the mode: no hint is shown then.
 function Hotbar.Glyph(list, mode, fallbackKey)
 	if mode == 'Touch' then
 		return 'TAP'
 	end
+	local want = if mode == 'Gamepad' then 'pad' else 'kb'
 	if type(list) == 'table' then
 		for _, input in ipairs(list) do
-			if typeof(input) == 'EnumItem' and input.EnumType == Enum.KeyCode then
-				local name = input.Name
-				local isPad = string.find(name, '^Button') ~= nil or string.find(name, '^DPad') ~= nil
-				if mode == 'Gamepad' and isPad then
-					return BUTTON_SHORT[name] or string.upper(name)
-				elseif mode ~= 'Gamepad' and not isPad then
-					local ok, str = pcall(function()
-						return UserInputService:GetStringForKeyCode(input)
-					end)
-					if ok and type(str) == 'string' and str ~= '' then
-						return string.upper(str)
-					end
-					return string.upper(name)
-				end
+			if SettingsCore.DeviceOf(input) == want then
+				return KeyNames.Short(input)
 			end
 		end
 	end
-	return fallbackKey or '?'
+	return fallbackKey or ''
+end
+
+-- '[K] ' for a binding list in a mode, or '' when the action has no key.
+function Hotbar.Hint(list, mode)
+	local glyph = Hotbar.Glyph(list, mode)
+	if glyph == '' then
+		return ''
+	end
+	return '[' .. glyph .. '] '
+end
+
+-- Live bindings of an action (InputController.ActionKeys), or {} before the input exists.
+function Hotbar:_actionKeys(id: string)
+	local input = self.Registry and self.Registry.InputController
+	local keys = input and input.ActionKeys
+	return (keys and keys[id]) or {}
+end
+
+-- Slot numbers show the key of each item slot. Touch shows the plain number; a slot without a key shows nothing.
+function Hotbar:_refreshKeys()
+	local mode = Hotbar.Mode()
+	for i, slot in self.Slots do
+		if slot.Num then
+			if mode == 'Touch' then
+				slot.Num.Text = tostring(i)
+			else
+				slot.Num.Text = Hotbar.Glyph(self:_actionKeys('Slot' .. tostring(i)), mode)
+			end
+		end
+	end
 end
 
 function Hotbar.new(root, registry)
@@ -273,8 +283,15 @@ function Hotbar.new(root, registry)
 	self.TargetConn = nil
 	self.Slots = {}
 	self.Wired = { Inventory = false, Combat = false }
-	local keys = keybinds()
-	self.InteractKeys = keys and keys.Interact
+	-- Key hints read the live bindings and refresh when they change (settings menu, saved settings).
+	local input = registry and registry.InputController
+	if input and input.BindingsChanged then
+		self.BindConn = input.BindingsChanged:Connect(function()
+			self:_refreshKeys()
+			self:RenderPrompt()
+			self:Refresh()
+		end)
+	end
 	-- Skin attributes: rebuild the icons when the local player's blaster or pickaxe skin changes.
 	self.SkinConns = {}
 	local localPlayerRef = Players.LocalPlayer
@@ -457,6 +474,7 @@ function Hotbar:RenderProgress()
 end
 
 function Hotbar:Refresh()
+	self:_refreshKeys()
 	local snap = self.Snapshot
 	if not snap then
 		return
@@ -489,7 +507,7 @@ function Hotbar:_promptText(info)
 	if mode == 'Touch' then
 		return 'TAP USE ' .. label
 	end
-	return '[' .. Hotbar.Glyph(self.InteractKeys, mode, 'E') .. '] ' .. label
+	return Hotbar.Hint(self:_actionKeys('Interact'), mode) .. label
 end
 
 function Hotbar:RenderPrompt()

@@ -21,6 +21,7 @@ local PixelFx = require(script.Parent.PixelFx)
 local Trove = require(ReplicatedStorage.PixelRoyale.Util.Trove)
 local ProgressConfig = require(ReplicatedStorage.PixelRoyale.Config.ProgressConfig)
 local CosmeticConfig = require(ReplicatedStorage.PixelRoyale.Config.CosmeticConfig)
+local AudioCue = require(ReplicatedStorage.PixelRoyale.AudioCue)
 
 local Colors = Theme.Colors
 local FRAME = 1 / 60
@@ -212,6 +213,7 @@ function ChestOpening.Open(registry, host, chestId: any, onClosed)
 		if t >= OPEN_T then
 			if not rec.opened then
 				rec.opened = true
+				AudioCue.Play('UiChestReveal')
 				glow.Transparency = 0.5
 				local okB, burst = pcall(PixelFx.Play, stage, burstSpec(rec.color or chestColor), { zIndex = 88 })
 				if okB and burst then trove:Add(function() burst:Stop() end) end
@@ -232,6 +234,7 @@ function ChestOpening.Open(registry, host, chestId: any, onClosed)
 
 	local conn = nil
 	local function startTimeline()
+		AudioCue.Play('UiChestCharge')
 		conn = RunService.Heartbeat:Connect(function(dt)
 			rec.elapsed = math.min(TOTAL, rec.elapsed + dt)
 			rec.render(rec.elapsed)

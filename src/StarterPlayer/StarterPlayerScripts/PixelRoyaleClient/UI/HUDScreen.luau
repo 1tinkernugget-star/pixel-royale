@@ -122,7 +122,7 @@ function HUDScreen:Init(registry, playerGui)
     self.BuildOn = false
     self.BuildMat = nil
 
-    local gui = UIKit.ScreenGui('PR_HUD', playerGui)
+    local gui = UIKit.ScreenGui('PR_HUD', playerGui, { Hud = true })
     gui.DisplayOrder = 5
     self.Gui = gui
     self.ScaleObj = gui:FindFirstChild('PRScale')
@@ -341,6 +341,18 @@ function HUDScreen:_applyPhoneSizes()
     fixed(self.ShieldText, UIKit.PhoneText.Primary)
 end
 
+-- Effective px the touch controls take on the right edge (TouchControls:GetReservedLeft, which follows the touch layout).
+-- Without TouchControls the old fixed value stands in.
+function HUDScreen:_touchReserved(): number
+    local ui = self.Registry and self.Registry.UIController
+    local tc = ui and ui.Screens and ui.Screens.TouchControls
+    if tc and type(tc.GetReservedLeft) == 'function' then
+        local ok, value = pcall(tc.GetReservedLeft, tc)
+        if ok and type(value) == 'number' then return value end
+    end
+    return TOUCH_LEFT_EFF
+end
+
 -- Touch hotbar band (ARCHITECTURE 38): right of the materials column, left of the touch button cluster.
 -- Effective px from the viewport, converted to logical units with the HUD UIScale. Returns width, centre X, slot, gap.
 function HUDScreen:_touchHotbarSpec()
@@ -351,9 +363,11 @@ function HUDScreen:_touchHotbarSpec()
     local viewportX = UIKit.Viewport().X
     -- The band starts right of the materials column and right of the EMOTE button (both in the left column).
     local leftEff = math.max((LEFT_MARGIN + MATERIALS_W) * scale + 8, LEFT_MARGIN * scale + EMOTE_W_PX + 8)
-    local rightEff = viewportX - TOUCH_LEFT_EFF - TOUCH_GAP_EFF
-    local width = math.floor((rightEff - leftEff) / scale)
+    local rightEff = viewportX - self:_touchReserved() - TOUCH_GAP_EFF
     local gap = HOTBAR_GAP_LOGICAL
+    -- A player's own touch layout can leave less than six slots need: the bar then keeps its size and stays right of the materials.
+    rightEff = math.max(rightEff, leftEff + 6 * HOTBAR_MIN_EFF + 5 * gap * scale)
+    local width = math.floor((rightEff - leftEff) / scale)
     local slot = math.min(HOTBAR_SLOT_MAX, math.floor((width - 5 * gap) / 6))
     -- Tap targets stay >= 44 px effective; the band is sized so six slots always fit (see Hotbar:SetLayout).
     slot = math.max(slot, math.ceil(HOTBAR_MIN_EFF / scale))
@@ -746,6 +760,12 @@ end
 
 function HUDScreen:Start()
     if self.Hotbar then self.Hotbar:Start() end
+    -- The touch controls change size or place: the hotbar band follows them.
+    local uiScreens = self.Registry and self.Registry.UIController and self.Registry.UIController.Screens
+    local touchScreen = uiScreens and uiScreens.TouchControls
+    if touchScreen and touchScreen.LayoutChanged then
+        touchScreen.LayoutChanged:Connect(function() self:_refreshLayout() end)
+    end
     local cfg = UIKit.Config('StormConfig')
     if cfg and type(cfg.Phases) == 'table' and #cfg.Phases > 0 then
         self.TotalZones = #cfg.Phases

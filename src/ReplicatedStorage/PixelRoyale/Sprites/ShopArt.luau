@@ -611,6 +611,17 @@ local function drawLock(c)
 	fill(c, box(c, 7, 9, 2, 3), rgb(40, 28, 50))
 end
 
+-- Gear (16x16): the settings gear: a round steel body, eight square teeth and a dark hole.
+local function drawGear(c)
+	local m = uni(ell(c, 8, 8, 5.2, 5.2), uni(box(c, 7, 2, 4, 14), box(c, 2, 7, 14, 4)))
+	for _, p in ipairs({ { 3, 3 }, { 12, 3 }, { 3, 12 }, { 12, 12 } }) do
+		m = uni(m, box(c, p[1], p[2], 3, 3))
+	end
+	local hole = ell(c, 8, 8, 2.3, 2.3)
+	paint(c, sub(m, hole), STEEL)
+	fill(c, hole, rgb(40, 28, 50))
+end
+
 -- Check (16x16): a green tick.
 local function drawCheck(c)
 	paint(c, pol(c, { { 2, 8 }, { 4, 6 }, { 7, 9 }, { 11, 4 }, { 13, 6 }, { 7, 13 } }), GREEN)
@@ -753,6 +764,7 @@ local SPECS = {
     QuestScroll = { w = 16, h = 16, frames = 1, fps = 1, draw = function(c) drawQuestScroll(c) end },
     Trophy = { w = 24, h = 24, frames = 1, fps = 1, draw = function(c) drawTrophy(c) end },
     Lock = { w = 16, h = 16, frames = 1, fps = 1, draw = function(c) drawLock(c) end },
+    Gear = { w = 16, h = 16, frames = 1, fps = 1, draw = function(c) drawGear(c) end },
     Check = { w = 16, h = 16, frames = 1, fps = 1, draw = function(c) drawCheck(c) end },
     Star = { w = 16, h = 16, frames = 1, fps = 1, draw = function(c) drawStar(c) end },
     XP = { w = 16, h = 16, frames = 1, fps = 1, draw = function(c) drawXP(c) end },

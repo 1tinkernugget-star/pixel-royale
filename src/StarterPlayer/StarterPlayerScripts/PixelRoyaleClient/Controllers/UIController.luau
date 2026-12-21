@@ -4,7 +4,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage')
 
 local UIController = { Name = 'UIController', Priority = 60 }
 
-local SCREEN_ORDER = { 'Toasts', 'ProgressToasts', 'LobbyScreen', 'HUDScreen', 'EndScreen', 'SpectateBar', 'TouchControls', 'Transitions' }
+local SCREEN_ORDER = { 'Toasts', 'ProgressToasts', 'LobbyScreen', 'HUDScreen', 'EndScreen', 'SpectateBar', 'TouchControls', 'SettingsScreen', 'Transitions' }
 
 function UIController:Init(registry)
     self.Registry = registry
@@ -80,6 +80,8 @@ function UIController:Apply()
     self:SetShown('LobbyScreen', lobby)
     self:SetShown('HUDScreen', hud)
     self:SetShown('TouchControls', hud)
+    -- SettingsScreen: only its gear button follows the HUD rule; the menu itself is opened by its own controls.
+    self:SetShown('SettingsScreen', hud)
     -- Toasts sit bottom-centre in the lobby and shop, and under the ALIVE / ELIMS chips in a match.
     local toasts = self.Screens.Toasts
     if toasts and toasts.SetPlacement then

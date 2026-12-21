@@ -3,6 +3,7 @@
 -- disconnected when the last animator is destroyed. Nothing runs at require time.
 local RunService = game:GetService("RunService")
 local SpriteRenderer = require(script.Parent.SpriteRenderer)
+local SettingsState = require(script.Parent.Parent.SettingsState)
 
 local SpriteAnimator = {}
 SpriteAnimator.__index = SpriteAnimator
@@ -72,6 +73,18 @@ local function preloadedHandle(parent, set)
 	return handle
 end
 
+-- Decorative = a set whose only anims are default (and default_flip): icons, shop art, item sprites. Their speed follows
+-- SettingsState.SpriteRate() (0 = frozen on frame 1, 0.5 = half speed), read at every step. Walking, idle and other
+-- character sets always run. opts.ambient = true / false overrides the rule.
+local function isDecorative(set)
+	for name in set.anims do
+		if name ~= "default" and name ~= "default_flip" then
+			return false
+		end
+	end
+	return set.anims.default ~= nil
+end
+
 local function ensureLoop()
 	if connection == nil then
 		connection = RunService.Heartbeat:Connect(onHeartbeat)
@@ -91,6 +104,10 @@ function SpriteAnimator.new(parent, set, opts)
 	self.frame = 1
 	self.clock = 0
 	self.destroyed = false
+	self.ambient = isDecorative(set)
+	if opts and opts.ambient ~= nil then
+		self.ambient = opts.ambient == true
+	end
 	self.handle = if opts and opts.preload then preloadedHandle(parent, set) else nil
 	if self.handle then
 		self.handle:SetFrame(self:_currentAnim(), 1)
@@ -148,11 +165,24 @@ function SpriteAnimator:_step(dt)
 	if not self.playing or self.fps <= 0 then
 		return
 	end
+	local rate = 1
+	if self.ambient then
+		rate = SettingsState.SpriteRate()
+		if rate <= 0 then
+			-- Frozen: a complete frame (the first) stays on screen.
+			if self.frame ~= 1 then
+				self.frame = 1
+				self.clock = 0
+				self:_apply()
+			end
+			return
+		end
+	end
 	local n = self:_frameCount()
 	if n <= 1 then
 		return
 	end
-	self.clock += dt
+	self.clock += dt * rate
 	local period = 1 / self.fps
 	if self.clock < period then
 		return

@@ -24,6 +24,16 @@ task.spawn(function()
 	warn("[PixelRoyale] could not disable default CoreGui after 30 tries")
 end)
 
+-- Studio only: the container of the test events (PR_DevClient). A ScreenGui with ResetOnSpawn off, because a plain
+-- Folder in PlayerGui is thrown away every time the character spawns.
+if game:GetService("RunService"):IsStudio() then
+	local dev = Instance.new("ScreenGui")
+	dev.Name = "PR_DevClient"
+	dev.ResetOnSpawn = false
+	dev.Enabled = false
+	dev.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+end
+
 local root = ReplicatedStorage:WaitForChild("PixelRoyale")
 local remotes = root:WaitForChild("Remotes", 30)
 if not remotes then

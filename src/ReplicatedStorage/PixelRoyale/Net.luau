@@ -32,6 +32,8 @@ Net.Definitions = {
 		"RequestShopData", "RequestShopBuy", "RequestShopClaim", "RequestRobuxPrompt",
 		-- Phase 8 (section 63)
 		"RequestProgress", "RequestPassClaim", "RequestPassBuy", "RequestChestOpen", "RequestLeaderboard",
+		-- Phase 9 (section 73): the saved settings of the caller, and saving them
+		"RequestSettings", "RequestSaveSettings",
 	},
 	-- UnreliableRemoteEvents (section 15)
 	Unreliable = { "RequestAim", "CombatFx" },

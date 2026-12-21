@@ -6,7 +6,9 @@
 -- the Level attribute ("LV --" while it is nil). SetActive(false) destroys the animator and stops the Heartbeat.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local SettingsState = require(ReplicatedStorage.PixelRoyale.SettingsState)
 local UIKit = require(script.Parent.Parent.UIKit)
 local Theme = require(script.Parent.Parent.Theme)
 local Colors = Theme.Colors
@@ -220,7 +222,8 @@ end
 function HeroPreview:_update(dt)
 	self.t += dt
 	local t = self.t
-	local glow = 0.6 + 0.3 * (0.5 + 0.5 * math.sin(TWO_PI * t / GLOW_PERIOD))
+	-- PixelArt setting: the pedestal glow pulse runs at SpriteRate (0 = steady). The hero's idle and walk always run.
+	local glow = 0.6 + 0.3 * (0.5 + 0.5 * math.sin(TWO_PI * t * SettingsState.SpriteRate() / GLOW_PERIOD))
 	glow = math.round(glow * 20) / 20
 	if glow ~= self.glowLevel then
 		self.glowLevel = glow

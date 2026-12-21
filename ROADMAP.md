@@ -331,35 +331,31 @@ Needs the owner before launch:
 
 ## Phase 9 — Settings and cross-platform
 
-**Status: Not started.**
+**Status: Built 2026-12-21 and checked in Play by one player at 1256x764 and 1920x1080, on a simulated iPhone 17 Pro and on a simulated iPad at 1024x768 (Studio memory store, saved as place version 41). Real phones and controllers are not tested yet.**
 
 | Field | Detail |
 |---|---|
-| Goal | Player settings for screen shake, HUD scale, key bindings and touch layout, working on PC, console-style gamepad and phone. |
-| Services added | `SettingsService` (proposed, 60) for validation and persistence. |
-| Controllers added | `SettingsController` (proposed, client): applies settings to `CameraController`, `UIController` and `InputController`. |
-| UI added | `UI/SettingsScreen` (proposed). |
-| Modules added | Uses `Config/Keybinds`. Touch layout in `UI` (proposed). |
-| Remotes added | `RequestSetSetting` (C→S: key, value; allowed-key list; rate limit 2/s). Proposed. |
-| Data persisted | Profile field `settings = { screenShake, hudScale, keybinds, touchLayout }`. |
+| Goal | A settings menu for sound, graphics, gameplay and controls in which every control does something, plus sound for the whole game, on PC, console controller, tablet and phone. |
+| Services added | `SettingsService` (46): checks and saves settings. |
+| Controllers added | `SettingsController` (8), `GraphicsController` (36), `AudioController` (37) with the `Audio` folder, `AutoPickupController` (86). |
+| UI added | `UI/SettingsScreen`, `UI/SettingsRows`, `UI/TouchEditor`, `UI/KeyNames`; a gear button in the match. |
+| Modules added | `Config/SettingsConfig`, `Config/AudioConfig`, `SettingsCore`, `SettingsState`, `AudioCue`. |
+| Remotes added | `RequestSettings`, `RequestSaveSettings` (both rate limited; every name, range and key is checked by the server). |
+| Data persisted | Profile field `Settings`: only what differs from the defaults (ARCHITECTURE section 71). |
 
-Acceptance tests:
-
-| ID | Test | Pass when |
+| ID | Test | Result |
 |---|---|---|
-| T9.1 | Screen shake | With `screenShake` off, `CameraController:Shake` does nothing. |
-| T9.2 | HUD scale | Choices (0.8, 1.0, 1.2) change `UIScale` on all ScreenGuis. |
-| T9.3 | Keybinds | Remapped keys work and are restored after rejoin. |
-| T9.4 | Gamepad | D-pad zoom works in steps of 10. |
-| T9.5 | Phone | Thumbstick and build buttons are reachable and do not overlap the HUD. |
-| T9.6 | Invalid setting | An unknown key or out-of-range value is ignored. |
-
-Key risks:
-
-| Risk | Mitigation |
-|---|---|
-| Key conflicts with Roblox default controls. | Reserved-key list in `Keybinds`. |
-| Phone touch layout too small. | Test at 844x390 and 1024x768 tablet. |
+| T9.1 | Screen shake | Camera moves 0.27 studs on heavy shots; 0 with shake off. |
+| T9.2 | HUD size | 80 / 100 / 110 / 120 follow live and only change the match display. The slider ends at the size that fits the screen. |
+| T9.3 | Key bindings | Remap, swap on conflict, reserved keys and reset work with keyboard and simulated controller buttons; kept after a rejoin. |
+| T9.4 | Controller | D-pad zoom in steps of 10. Menu opens, changes tabs, sliders and bindings, and closes without a mouse (simulated presses). |
+| T9.5 | Phone and tablet | Buttons reachable and clear of the HUD at button sizes 80 to 140 %. |
+| T9.6 | Invalid settings | Unknown keys, wrong types, out-of-range values and bursts are refused by the server. |
+| T9.7 | Volumes | Each of the four sliders changes the measured level; 0 is silent. |
+| T9.8 | Graphics | Pixel art, particles, shadows, reduced flashing each change the picture. |
+| T9.9 | Auto pickup | Off, ammo and materials, everything. Never swaps a weapon. |
+| T9.10 | Apply and reset | Apply saves; undo and reset (page or everything) bring values back. |
+| T9.11 | Performance mode | Locks its rows and gives the player's own choices back when it is turned off. |
 
 ---
 

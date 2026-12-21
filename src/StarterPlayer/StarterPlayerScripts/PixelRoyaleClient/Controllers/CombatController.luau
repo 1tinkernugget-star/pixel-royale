@@ -219,6 +219,9 @@ function CombatController:Init(registry)
 	self.PropKind = {}
 	self.hitToken = 0
 	self.stateFolder = nil
+	self.nextDryAt = 0
+	self.AudioCue = require(pr:WaitForChild("AudioCue", 10))
+	self.SettingsState = require(pr:WaitForChild("SettingsState", 10))
 end
 
 function CombatController:_buildHud(pg)
@@ -586,6 +589,8 @@ end
 
 -- Own shot: every pellet traced from the muzzle, impacts at what was hit.
 function CombatController:_fireLocal(itemId, item, rarity, angleDeg)
+	-- Own shot sound: once per call (once per bullet of a burst). The server echo of this shot is skipped in _onCombatFx.
+	self.AudioCue.Play("Shot_" .. itemId)
 	local hrp = self:_hrp()
 	if not hrp then
 		return
@@ -634,6 +639,11 @@ function CombatController:_tryFire(spec, item)
 		return
 	end
 	if item.kind == "Weapon" and (spec.mag or 0) <= 0 then
+		-- Empty magazine: a dry click, at most one every 0.3 s while Fire is held.
+		if now >= self.nextDryAt then
+			self.nextDryAt = now + 0.3
+			self.AudioCue.Play("DryFire")
+		end
 		return
 	end
 	local hrp = self:_hrp()
@@ -652,6 +662,7 @@ function CombatController:_tryFire(spec, item)
 	local rad = math.rad(angle)
 	self.Remote.Fire:FireServer(Vector3.new(math.cos(rad), 0, -math.sin(rad)), self.seq)
 	if item.kind == "Melee" then
+		self.AudioCue.Play("Swing")
 		self:_swing(Players.LocalPlayer, function()
 			return hrp.Parent and hrp.Position or nil
 		end, angle, item.arc or 70)
@@ -990,10 +1001,14 @@ function CombatController:_onDamageFx(kind, data)
 		if data.eliminated then
 			color, size = GOLD, 30
 		end
-		self:_damageNumber(pos, tostring(amount), color, size)
+		if self.SettingsState.Get("DamageNumbers") then -- setting off: no number; the hit marker and the harvest text stay
+			self:_damageNumber(pos, tostring(amount), color, size)
+		end
 		self:_hitMarker()
+		self.AudioCue.Play("HitPlayer")
 	elseif kind == "Hurt" then
 		self:_hurtFlash()
+		self.AudioCue.Play("Hurt")
 	elseif kind == "Harvest" then
 		local pos = data.pos
 		if typeof(pos) ~= "Vector3" then

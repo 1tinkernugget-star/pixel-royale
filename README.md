@@ -14,13 +14,13 @@ A top-down pixel-art battle royale for Roblox: loot, build walls, outlast the st
 | `product-icons` | Pictures for the shop items |
 | `ARCHITECTURE.md` | How everything fits together |
 | `ROADMAP.md` | The 10 build phases and their tests |
-| `ASSET_MANIFEST.md` | Art and Roblox item ids |
+| `ASSET_MANIFEST.md` | Art, sounds and Roblox item ids |
 
 The map, loot, remotes and UI are created by the scripts when the game runs, so there is no place file here.
 
 ## Status
 
-Phases 1 to 8 are built. Next: phase 9 (settings and cross-platform support), then phase 10 (optimisation, security, polish).
+Phases 1 to 9 are built. Next: phase 10 (optimisation, security, polish).
 
 ## Opening it in Roblox Studio
 

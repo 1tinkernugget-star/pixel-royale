@@ -48,6 +48,7 @@ function MovementController:Init(registry)
 	self.Constants = require(pr:WaitForChild("Constants", 10))
 	local gameConfig = require(pr:WaitForChild("Config", 10):WaitForChild("GameConfig", 10))
 	self.Input = registry.InputController
+	self.Settings = require(pr:WaitForChild("SettingsState", 10))
 	self.Attr = (self.Constants.CharAttr and self.Constants.CharAttr.MoveState) or "MoveState"
 	self.BaseSpeed = gameConfig.WalkSpeed or REF_WALK
 	self.State = "None"
@@ -115,8 +116,10 @@ end
 
 function MovementController:_onAction(action)
 	if action == "Sprint" then
-		-- Keyboard sprint is hold-to-run (IsDown); a gamepad L3 click toggles it until the stick is let go.
-		if self.Input and self.Input.PreferredInput == Enum.PreferredInput.Gamepad then
+		-- SprintMode "Hold": keyboard sprint is hold-to-run (IsDown); a gamepad L3 click toggles it until the stick is let go.
+		-- SprintMode "Toggle": every press of the key switches sprint on or off.
+		local toggleMode = self.Settings.Get("SprintMode") == "Toggle"
+		if toggleMode or (self.Input and self.Input.PreferredInput == Enum.PreferredInput.Gamepad) then
 			self.Toggle = not self.Toggle
 		end
 	elseif action == "Slide" then
@@ -139,7 +142,9 @@ end
 
 function MovementController:_wantSprint(mag)
 	local input = self.Input
-	if input and input:IsDown("Sprint") then
+	-- Toggle mode on the keyboard: holding the key means nothing, only presses count (gamepad L3 always toggled).
+	local pressOnly = self.Settings.Get("SprintMode") == "Toggle" and not (input and input.PreferredInput == Enum.PreferredInput.Gamepad)
+	if input and not pressOnly and input:IsDown("Sprint") then
 		return true
 	end
 	if self.Toggle then

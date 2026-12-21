@@ -422,6 +422,66 @@ Segment = one pixel-block cell of the `Bar` control (UIKit). Used to build segme
 
 All audio uses the `Asset ID` rule: `TBD (fill after upload)`. Sample rate 44.1 kHz, mono, `.ogg`.
 
+### 7.0 Sounds in the game now (Phase 9)
+
+No uploads of our own are needed: every sound below is free to use in any Roblox experience. The uploader of every id was read
+from Roblox on 2026-12-21: `Roblox` (account 1), `ProSoundEffects` (7462895450) or `APMOfficial` (7462718749). Volume, pitch and
+range of each cue are in `Config/AudioConfig`. Sections 7.1 and 7.2 stay as the wish list for original replacements.
+
+| Used for (cue) | Asset id | Title on Roblox | Uploader |
+|---|---|---|---|
+| UiHover | 10066931761 | RBLX UI Hover 01 | Roblox |
+| UiClick | 15675032796 | Roblox_UI_Small_Click | Roblox |
+| UiBack | 10066914500 | RBLX UI Back | Roblox |
+| UiTab | 10128766965 | RBLX UI Swipe | Roblox |
+| UiToggle, DryFire, ReloadStart, ReloadDone, BuildMode | 9119717523 | Switch Click On Or Off Toggle Button 2 | ProSoundEffects |
+| UiSlider | 10066936758 | RBLX UI Hover 02 | Roblox |
+| UiError, StormHit | 15930295572 | Roblox_RetroSFX_10 | Roblox |
+| UiNotify | 9120417141 | Video Game Effects 21 | ProSoundEffects |
+| UiPurchase | 10066947742 | RBLX UI Purchase | Roblox |
+| UiReward | 16480562390 | Roblox_Pinball_Gameplay_Actions_07 | Roblox |
+| UiQuest | 9120413351 | Video Game Effects 9 | ProSoundEffects |
+| UiLevelUp | 16480563821 | Roblox_Pinball_Gameplay_Actions_01 | Roblox |
+| UiTierUp | 16480561888 | Roblox_Pinball_Gameplay_Actions_09 | Roblox |
+| UiAchievement | 16480562576 | Roblox_Pinball_Gameplay_Actions_05 | Roblox |
+| UiChestCharge | 16480578169 | Roblox_Pinball_8Bit_Riser_01 | Roblox |
+| UiChestReveal | 16480561738 | Roblox_Pinball_Gameplay_Actions_10 | Roblox |
+| QueueTick, Shot_RapidRepeater | 15930310141 | Roblox_RetroSFX_16 | Roblox |
+| Shot_PixelPistol | 15930291180 | Roblox_RetroSFX_08 | Roblox |
+| Shot_BurstBlaster | 15930311763 | Roblox_RetroSFX_17 | Roblox |
+| Shot_ScatterCannon | 15930276280 | Roblox_RetroSFX_03 | Roblox |
+| Shot_LongLaser | 15930279029 | Roblox_RetroSFX_04 | Roblox |
+| Swing | 15675012262 | Roblox_UI_Whoosh_04 | Roblox |
+| HitPlayer, MaterialChange, SlotChange, Footstep | 15930308507 | Roblox_RetroSFX_15 | Roblox |
+| Hurt | 15930293952 | Roblox_RetroSFX_09 | Roblox |
+| Elimination | 16480579230 | Roblox_Pinball_8Bit_Blip_06 | Roblox |
+| PlayerOut | 15930283552 | Roblox_RetroSFX_05 | Roblox |
+| Harvest_Wood | 9120888980 | Wood Hits Board Impacts On Fence Post 7 | ProSoundEffects |
+| Harvest_Wood, Build_Wood | 9120914570 | Wood Impacts 2X4 Planks Hitting Floor 22 | ProSoundEffects |
+| Harvest_Brick, Build_Brick | 9118622414 | Rock Impacts 7 | ProSoundEffects |
+| Harvest_Metal, Build_Metal | 9119073323 | Shield Impacts 9 | ProSoundEffects |
+| Break_Wood | 9120801590 | Wood Break 1 | ProSoundEffects |
+| Break_Brick | 9119050283 | Shale Break Low End Crackling Rock 1 | ProSoundEffects |
+| Break_Metal | 9116524438 | Metal Box Hits Bumps Second Has Clang 2 | ProSoundEffects |
+| PickupItem | 15930306998 | Roblox_RetroSFX_14 | Roblox |
+| PickupSupply | 15930266826 | Roblox_RetroSFX_01 | Roblox |
+| DropItem | 15675028888 | Roblox_UI_Whoosh_02 | Roblox |
+| ChestOpen | 15930298647 | Roblox_RetroSFX_11 | Roblox |
+| HealDone | 9119834248 | Synth Sparkle Tone High Pitch Tone Burst 4 | ProSoundEffects |
+| ShieldDone | 15930288995 | Roblox_RetroSFX_07 | Roblox |
+| SupplyDrop | 16480563559 | Roblox_Pinball_Gameplay_Actions_03 | Roblox |
+| Slide | 9120972444 | Wood Whoosh Slicing Air Quick Swings 1 | ProSoundEffects |
+| MatchStart | 16480562133 | Roblox_Pinball_Gameplay_Actions_08 | Roblox |
+| StormWarning | 16480579685 | Roblox_Pinball_8Bit_Blip_04 | Roblox |
+| Thunder | 9126100173 | Thunder With Lion Roar Growl Low Rumble Roar | ProSoundEffects |
+| Defeat | 16480578737 | Roblox_Pinball_8Bit_Blip_07 | Roblox |
+| Storm wind loop | 9120697823 | Whoosh By Howling Wind Light Rumbling 1 | ProSoundEffects |
+| Lobby music | 1837768953 | Jolly Adventure (60) | APMOfficial |
+| Lobby music | 1837768352 | Retro Gamer (a) | APMOfficial |
+| Match music | 1837768494 | Battle Hero (a) | APMOfficial |
+| Final music | 1837768323 | Final Boss (a) | APMOfficial |
+| Victory sting | 1837769261 | Time Attack (sting) | APMOfficial |
+
 ### 7.1 Sound effects
 
 | Key | File | Length (target) | Priority | Asset ID |

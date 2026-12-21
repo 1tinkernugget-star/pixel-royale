@@ -24,6 +24,10 @@ local CHIP_COLORS = {
 	Metal = Color3.fromRGB(170, 190, 210),
 }
 local DEFAULT_CHIP = CHIP_COLORS.Wood
+local SHADOW_WIDTH = 0.8   -- prop shadow: 0.8 x the sprite's width, flat disc
+local SHADOW_THICKNESS = 0.1
+local SHADOW_LIFT = 0.05   -- studs above the ground under the prop
+local SHADOW_BATCH = 25    -- shadow parts made per frame while props are added
 
 local function makeChip()
 	local p = Instance.new("Part")
@@ -65,9 +69,19 @@ function PropSpriteController:Init(registry)
 	self.Pool = require(pr:WaitForChild("Util", 10):WaitForChild("Pool", 10))
 	self.Chips = self.Pool.new(makeChip, resetChip)
 	self.Props = {}
+	self.SettingsState = require(pr:WaitForChild("SettingsState", 10))
+	self.AudioCue = require(pr:WaitForChild("AudioCue", 10))
+	-- One shared folder for every prop shadow (client only). Shadows setting off = folder out of the world.
+	self.ShadowFolder = Instance.new("Folder")
+	self.ShadowFolder.Name = "PR_PropShadows"
+	self.ShadowQueue = {}
+	self.ShadowBusy = false
 end
 
 function PropSpriteController:Start()
+	self.StopShadowSetting = self.SettingsState.Observe("Shadows", function(on)
+		self.ShadowFolder.Parent = if on then Workspace else nil
+	end)
 	local tag = self.Constants.Tags.Prop
 	for _, inst in ipairs(CollectionService:GetTagged(tag)) do
 		self:_addProp(inst)
@@ -90,7 +104,15 @@ end
 
 -- Harvest hit on a prop: shake its billboard and throw 3 chips in the resource colour.
 function PropSpriteController:_onCombatFx(kind, data)
-	if kind ~= "Harvest" or type(data) ~= "table" then
+	if type(data) ~= "table" then
+		return
+	end
+	if kind == "PropBreak" and typeof(data.pos) == "Vector3" then
+		local res = typeof(data.part) == "Instance" and data.part:GetAttribute(self.Constants.PropAttr.ResourceType) or nil
+		self.AudioCue.Play("Break_" .. (if type(res) == "string" and CHIP_COLORS[res] then res else "Wood"), data.pos)
+		return
+	end
+	if kind ~= "Harvest" then
 		return
 	end
 	local part = data.part
@@ -100,6 +122,9 @@ function PropSpriteController:_onCombatFx(kind, data)
 	end
 	if typeof(data.pos) == "Vector3" then
 		self:_chips(data.pos, data.resource)
+		-- The one Harvest cue of a hit: the chips are drawn here (CombatController only writes the number).
+		local material = if type(data.resource) == "string" and CHIP_COLORS[data.resource] then data.resource else "Wood"
+		self.AudioCue.Play("Harvest_" .. material, data.pos)
 	end
 end
 
@@ -148,6 +173,57 @@ function PropSpriteController:_syncDestroyed(part)
 	if rec and rec.gui then
 		rec.gui.Enabled = part:GetAttribute(DESTROYED_ATTR) ~= true
 	end
+	if rec and rec.shadow then
+		rec.shadow.Parent = if part:GetAttribute(DESTROYED_ATTR) ~= true then self.ShadowFolder else nil
+	end
+end
+
+-- Shadows are made in small batches: one task loop runs while the queue has work, then it ends (no per-frame work).
+function PropSpriteController:_queueShadow(part, rec, width)
+	table.insert(self.ShadowQueue, { part = part, rec = rec, width = width })
+	if self.ShadowBusy then
+		return
+	end
+	self.ShadowBusy = true
+	task.spawn(function()
+		while #self.ShadowQueue > 0 do
+			for _ = 1, SHADOW_BATCH do
+				local job = table.remove(self.ShadowQueue, 1)
+				if job == nil then
+					break
+				end
+				self:_makeShadow(job.part, job.rec, job.width)
+			end
+			task.wait()
+		end
+		self.ShadowBusy = false
+	end)
+end
+
+function PropSpriteController:_makeShadow(part, rec, width)
+	-- Skipped when the prop was removed meanwhile, or the shadow exists already.
+	if self.Props[part] ~= rec or rec.shadow or part.Parent == nil then
+		return
+	end
+	local p = Instance.new("Part")
+	p.Name = "PR_PropShadow"
+	p.Shape = Enum.PartType.Cylinder
+	p.Size = Vector3.new(SHADOW_THICKNESS, width, width)
+	p.Color = Color3.new(0, 0, 0)
+	p.Transparency = 0.7
+	p.Material = Enum.Material.SmoothPlastic
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Massless = true
+	local centre = part.Position
+	local groundY = centre.Y - part.Size.Y / 2 + SHADOW_LIFT
+	p.CFrame = CFrame.new(centre.X, groundY, centre.Z) * CFrame.Angles(0, 0, math.rad(90))
+	rec.shadow = p
+	rec.trove:Add(p)
+	p.Parent = if part:GetAttribute(DESTROYED_ATTR) == true then nil else self.ShadowFolder
 end
 
 function PropSpriteController:_addProp(part)
@@ -204,7 +280,9 @@ function PropSpriteController:_addProp(part)
 		self:_removeProp(part)
 	end))
 
-	self.Props[part] = { trove = trove, handle = handle, set = set, gui = gui, baseOffset = gui.StudsOffsetWorldSpace }
+	local rec = { trove = trove, handle = handle, set = set, gui = gui, baseOffset = gui.StudsOffsetWorldSpace }
+	self.Props[part] = rec
+	self:_queueShadow(part, rec, spriteW * SHADOW_WIDTH)
 	trove:Add(part:GetAttributeChangedSignal(attrs.Opened):Connect(function()
 		self:_syncAnim(part)
 	end))

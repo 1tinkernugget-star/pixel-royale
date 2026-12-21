@@ -181,7 +181,7 @@ end
 function PageKit.Button(parent: GuiObject, props): (Frame, TextButton)
 	local container, face = UIKit.Button({
 		Name = props.name or 'Button', Size = UDim2.fromOffset(props.w, props.h), Position = UDim2.fromOffset(props.x or 0, props.y or 0),
-		Text = props.text or '', Color = props.color or Colors.Purple, Disabled = props.disabled == true, TextColor = props.textColor,
+		Text = props.text or '', Color = props.color or Colors.Purple, Disabled = props.disabled == true, TextColor = props.textColor, Sound = props.sound,
 		ZIndex = props.z or 8, LayoutOrder = props.order, Parent = parent,
 	})
 	face.TextScaled = false
@@ -198,7 +198,8 @@ function PageKit.Button(parent: GuiObject, props): (Frame, TextButton)
 end
 
 -- Invisible full-size button over a card, so the whole card is the tap target and gamepad-selectable.
-function PageKit.Hit(parent: GuiObject, onPress, trove, z: number?): TextButton
+-- sound: nil = UiClick on press, a cue name replaces it, false = silent.
+function PageKit.Hit(parent: GuiObject, onPress, trove, z: number?, sound: any?): TextButton
 	local hit = Instance.new('TextButton')
 	hit.Name = 'Hit'
 	hit.BackgroundTransparency = 1
@@ -209,7 +210,16 @@ function PageKit.Hit(parent: GuiObject, onPress, trove, z: number?): TextButton
 	hit.ZIndex = z or 14
 	hit.Selectable = true
 	hit.Parent = parent
-	local conn = hit.Activated:Connect(onPress)
+	local conn = hit.Activated:Connect(function(...)
+		if sound ~= false then UIKit.Cue(if type(sound) == 'string' then sound else 'UiClick') end
+		onPress(...)
+	end)
+	hit.MouseEnter:Connect(function()
+		if sound ~= false and game:GetService('UserInputService').PreferredInput == Enum.PreferredInput.KeyboardAndMouse then UIKit.Cue('UiHover') end
+	end)
+	hit.SelectionGained:Connect(function()
+		if sound ~= false then UIKit.Cue('UiHover') end
+	end)
 	if trove then trove:Add(conn) end
 	return hit
 end
@@ -269,7 +279,7 @@ function PageKit.TabRow(parent: GuiObject, tabs, props)
 		local on = t.id == props.current
 		local container, face = PageKit.Button(parent, {
 			name = 'Tab_' .. t.id, x = x, y = props.y or 0, w = w, h = props.h, text = t.label, size = size, z = props.z or 8, trove = props.trove,
-			color = on and Colors.Gold or Colors.Purple, textColor = on and Colors.BorderDark or Colors.White, onPress = function() props.onPick(t.id) end,
+			color = on and Colors.Gold or Colors.Purple, textColor = on and Colors.BorderDark or Colors.White, onPress = function() props.onPick(t.id) end, sound = 'UiTab',
 		})
 		face.TextSize = size
 		if t.mark then

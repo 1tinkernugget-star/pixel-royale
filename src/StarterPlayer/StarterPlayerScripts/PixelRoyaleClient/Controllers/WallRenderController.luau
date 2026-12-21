@@ -31,6 +31,13 @@ local MATERIAL_COLORS = {
 	Brick = Color3.fromRGB(170, 70, 55),
 	Metal = Color3.fromRGB(140, 150, 165),
 }
+-- Cue names use Wood | Brick | Metal (AudioConfig); anything else plays the default material.
+local function cueMaterial(m)
+	if MATERIAL_COLORS[m] then
+		return m
+	end
+	return DEFAULT_MATERIAL
+end
 local ANIM_DISTANCE = 140             -- animated wall skins step their frames only this close to the camera
 local AMBIENT_DISTANCE = 90           -- ambient skin particles only play this close to the camera
 local AMBIENT_RATE, AMBIENT_BURST = 6, 6 -- global cap on ambient wall effects: about 6 a second
@@ -162,6 +169,11 @@ function WallRenderController:Init(registry)
 	self.Recent = {}  -- { cf, size, skin, t } of walls removed in the last RECENT_TIME seconds
 	self.AmbientTokens = AMBIENT_BURST
 	self.Net = require(pr:WaitForChild("Net", 10))
+	self.SettingsState = require(pr:WaitForChild("SettingsState", 10))
+	self.AudioCue = require(pr:WaitForChild("AudioCue", 10))
+	self.ReducedFlashing = false -- kept current by Start (Observe)
+	self.ShadowsOn = true
+	self.SpriteRate = 1
 	self.Walls = {}   -- wall part -> record
 	self.Particles = {}
 	self.Config = nil
@@ -170,6 +182,20 @@ function WallRenderController:Init(registry)
 end
 
 function WallRenderController:Start()
+	self.StopFlashSetting = self.SettingsState.Observe("ReducedFlashing", function(v)
+		self.ReducedFlashing = v == true
+	end)
+	self.StopShadowSetting = self.SettingsState.Observe("Shadows", function(on)
+		self.ShadowsOn = on == true
+		for _, rec in pairs(self.Walls) do
+			if rec.shadow then
+				rec.shadow.Parent = if self.ShadowsOn then self.Fx else nil
+			end
+		end
+	end)
+	self.StopRateSetting = self.SettingsState.Observe("PixelArt", function()
+		self.SpriteRate = self.SettingsState.SpriteRate()
+	end)
 	local okCfg, cfg = pcall(function()
 		return require(self.PR:WaitForChild("Config", 10):WaitForChild("BuildConfig", 10))
 	end)
@@ -310,7 +336,9 @@ function WallRenderController:_addWall(part)
 
 	-- Client-only drop shadow under the wall, pooled and released with the wall (Clean on untag / Destroying).
 	local shadow = self:_acquireShadow(part)
+	rec.shadow = shadow
 	trove:Add(function()
+		rec.shadow = nil
 		self:_releaseShadow(shadow)
 	end)
 
@@ -330,6 +358,10 @@ function WallRenderController:_addWall(part)
 	rec.lastHp = self:_hpValues(part)
 	rec.wasBuilding = self:_isConstructing(part, workspace:GetServerTimeNow())
 	self:_build(rec, rec.wasBuilding)
+	if rec.wasBuilding then
+		-- The one Build cue of a wall: at the moment it is placed. Walls that were there before stay silent.
+		self.AudioCue.Play("Build_" .. cueMaterial(part:GetAttribute(attrs.Material)), part.Position)
+	end
 end
 
 function WallRenderController:_removeWall(part)
@@ -408,7 +440,7 @@ function WallRenderController:_acquireShadow(part)
 	s.Size = Vector3.new(size.X, SHADOW_THICKNESS, size.Z)
 	s.CFrame = CFrame.new(part.Position.X + SHADOW_OFFSET_X, SHADOW_Y, part.Position.Z + SHADOW_OFFSET_Z)
 	s.Transparency = SHADOW_TRANSPARENCY
-	s.Parent = self.Fx
+	s.Parent = if self.ShadowsOn then self.Fx else nil
 	return s
 end
 
@@ -567,7 +599,7 @@ function WallRenderController:_ambient(rec, now, camPos)
 	local every = amb.every or { 1, 2 }
 	rec.nextAmbient = now + every[1] + math.random() * (every[2] - every[1])
 	local part = rec.part
-	if camPos == nil or self.AmbientTokens < 1 or (part.Position - camPos).Magnitude > AMBIENT_DISTANCE then
+	if camPos == nil or self.AmbientTokens < 1 or (part.Position - camPos).Magnitude > AMBIENT_DISTANCE or self.SettingsState.ParticleScale() <= 0 then
 		return
 	end
 	local fxMod = pixelFx()
@@ -617,14 +649,14 @@ function WallRenderController:_update(dt)
 	self:_stepParticles(dt)
 	local now = os.clock()
 	local serverNow = workspace:GetServerTimeNow()
-	local blink = math.floor(now / SCAFFOLD_HALF_PERIOD) % 2 == 0
+	local blink = self.ReducedFlashing or math.floor(now / SCAFFOLD_HALF_PERIOD) % 2 == 0 -- reduced flashing: steady scaffold
 	local cam = Workspace.CurrentCamera
 	local camPos = cam and cam.CFrame.Position
 	self.AmbientTokens = math.min(AMBIENT_BURST, self.AmbientTokens + AMBIENT_RATE * dt)
 	for part, rec in pairs(self.Walls) do
 		if #rec.anims > 0 and camPos and (part.Position - camPos).Magnitude < ANIM_DISTANCE then
 			for _, a in ipairs(rec.anims) do
-				a.handle:SetFrame("default", math.floor(now * a.fps) % a.n + 1)
+				a.handle:SetFrame("default", math.floor(now * a.fps * self.SpriteRate) % a.n + 1) -- PixelArt setting: 0 = still
 			end
 		end
 		self:_ambient(rec, now, camPos)
@@ -645,8 +677,13 @@ function WallRenderController:_update(dt)
 			sc.Visible = show
 		end
 		local flashOn = now < rec.flashUntil
+		-- Reduced flashing: the white flash becomes a faint steady tint over the same time.
+		local flashAlpha = if self.ReducedFlashing then 0.8 else 0.4
 		for _, f in ipairs(rec.flashes) do
 			f.Visible = flashOn
+			if f.BackgroundTransparency ~= flashAlpha then
+				f.BackgroundTransparency = flashAlpha
+			end
 		end
 		local showBar = now < rec.hpBarUntil
 		rec.bar.Enabled = showBar
@@ -719,6 +756,7 @@ end
 
 -- Break: a one-frame flash, 10-14 chunks in 2-3 shades (0.25-0.6 s), 3-4 grey dust puffs (0.4 s).
 function WallRenderController:_break(pos, material)
+	self.AudioCue.Play("Break_" .. cueMaterial(material), pos)
 	local base = MATERIAL_COLORS[material] or MATERIAL_COLORS.Wood
 	local shades = { base, base:Lerp(Color3.new(0, 0, 0), 0.2), base:Lerp(Color3.new(1, 1, 1), 0.25) }
 	local fx, skin = self:_skinFxAt(pos)
@@ -733,8 +771,10 @@ function WallRenderController:_break(pos, material)
 			pcall(fxMod.PlayWorld, pos + Vector3.new(0, 1.5, 0), breakSpec(skin, fx.ambient.spec), { maxDistance = 200 })
 		end
 	end
-	self:_spawn(pos, base:Lerp(Color3.new(1, 1, 1), 0.7), 3, Vector3.zero, FLASH_TIME, "flash")
-	for _ = 1, math.random(10, 14) do
+	if not self.ReducedFlashing then
+		self:_spawn(pos, base:Lerp(Color3.new(1, 1, 1), 0.7), 3, Vector3.zero, FLASH_TIME, "flash")
+	end
+	for _ = 1, self.SettingsState.ParticleCount(math.random(10, 14)) do
 		local ang = math.random() * math.pi * 2
 		local speed = 6 + math.random() * 8
 		local vel = Vector3.new(math.cos(ang) * speed, 4 + math.random() * 4, math.sin(ang) * speed)
@@ -742,7 +782,7 @@ function WallRenderController:_break(pos, material)
 		local color = shades[math.random(1, #shades)]
 		self:_spawn(pos, color, size, vel, 0.25 + math.random() * 0.35, "chunk")
 	end
-	for _ = 1, math.random(3, 4) do
+	for _ = 1, self.SettingsState.ParticleCount(math.random(3, 4)) do
 		local ang = math.random() * math.pi * 2
 		local vel = Vector3.new(math.cos(ang) * 1.5, 0.5, math.sin(ang) * 1.5)
 		self:_spawn(pos + Vector3.new(0, 0.5, 0), Color3.fromRGB(150, 150, 150), 0.4, vel, 0.4, "dust")
@@ -759,7 +799,7 @@ function WallRenderController:_landDust(part)
 	local halfLen = (if isH then size.X else size.Z) * 0.5
 	local halfThick = (if isH then size.Z else size.X) * 0.5
 	local centre = part.Position
-	for _ = 1, math.random(LAND_DUST_COUNT_MIN, LAND_DUST_COUNT_MAX) do
+	for _ = 1, self.SettingsState.ParticleCount(math.random(LAND_DUST_COUNT_MIN, LAND_DUST_COUNT_MAX)) do
 		local t = (math.random() * 2 - 1) * halfLen
 		local side = if math.random() < 0.5 then -1 else 1
 		local pos = Vector3.new(centre.X, FLOOR_Y + 0.1, centre.Z) + along * t + normal * (side * halfThick)
@@ -771,10 +811,11 @@ end
 
 -- WallHit: 3-5 tiny chips (0.2-0.35 studs, 0.2-0.3 s) and a one-frame tint on the nearest wall.
 function WallRenderController:_hit(pos, material)
+	self.AudioCue.Play("Harvest_" .. cueMaterial(material), pos, { volume = 0.6 }) -- the same knock as harvesting, softer
 	local base = MATERIAL_COLORS[material] or MATERIAL_COLORS.Wood
 	local fx = self:_skinFxAt(pos)
 	local themed = fx and type(fx.debris) == "table" and #fx.debris > 0 and fx.debris or nil
-	for _ = 1, math.random(CHIP_MIN, CHIP_MAX) do
+	for _ = 1, self.SettingsState.ParticleCount(math.random(CHIP_MIN, CHIP_MAX)) do
 		local ang = math.random() * math.pi * 2
 		local speed = 3 + math.random() * 3
 		local vel = Vector3.new(math.cos(ang) * speed, 2 + math.random() * 2, math.sin(ang) * speed)
@@ -788,7 +829,7 @@ function WallRenderController:_hit(pos, material)
 			best, bestD = part, d
 		end
 	end
-	if best and best.Parent then
+	if best and best.Parent and not self.ReducedFlashing then
 		local original = best.Color
 		best.Color = original:Lerp(Color3.new(1, 1, 1), 0.5)
 		task.defer(function()

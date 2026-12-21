@@ -361,7 +361,7 @@ function ShopController:Start()
 			local packKey = type(payload.packKey) == 'string' and payload.packKey or nil
 			local okT, Toasts = pcall(function() return require(script.Parent.Parent.UI.Toasts) end)
 			if okT and type(Toasts) == 'table' and type(Toasts.Show) == 'function' then
-				pcall(Toasts.Show, Toasts, '+' .. ShopController.Commas(gems) .. ' ROYALE GEMS', 'gold', 2.5)
+				pcall(Toasts.Show, Toasts, '+' .. ShopController.Commas(gems) .. ' ROYALE GEMS', 'gold', 2.5, 'UiPurchase')
 			end
 			self.GemsBought:Fire(gems, packKey)
 		end)

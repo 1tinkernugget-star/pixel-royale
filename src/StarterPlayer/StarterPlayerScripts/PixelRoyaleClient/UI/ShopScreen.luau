@@ -114,10 +114,10 @@ local function toastLib()
 	return optional('Toasts', function() return require(script.Parent.Toasts) end)
 end
 
-local function toast(text: string, style: string)
+local function toast(text: string, style: string, cue: string?)
 	local T = toastLib()
 	if T and type(T.Show) == 'function' then
-		pcall(T.Show, T, text, style, 3)
+		pcall(T.Show, T, text, style, 3, cue)
 	end
 end
 
@@ -2320,7 +2320,7 @@ function ShopScreen:_confirmBuy()
 		local res = ctl:Buy(d.kind, d.id, d.currency, d.price)
 		self.DialogBusy = false
 		if res and res.ok then
-			toast(d.name .. ' UNLOCKED', 'good')
+			toast(d.name .. ' UNLOCKED', 'good', 'UiPurchase')
 			if self.Dialog == d then
 				d.done = true
 				self.DlgPrice.Visible = false

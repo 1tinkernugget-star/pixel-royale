@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("PixelRoyale"):WaitForChild("Config"):WaitForChild("CosmeticConfig"))
 local WalletCore = require(script.Parent:WaitForChild("WalletCore"))
 local ProgressCore = require(script.Parent:WaitForChild("ProgressCore"))
+local SettingsCore = require(ReplicatedStorage:WaitForChild("PixelRoyale"):WaitForChild("SettingsCore"))
 
 local ProfileCore = {}
 
@@ -65,6 +66,7 @@ function ProfileCore.NewData(now)
 	}
 	WalletCore.Ensure(data)
 	ProgressCore.Ensure(data, now)
+	SettingsCore.Ensure(data)
 	return data
 end
 
@@ -105,6 +107,7 @@ function ProfileCore.Reconcile(data, now)
 	end
 	WalletCore.Ensure(data)
 	ProgressCore.Ensure(data, now)
+	SettingsCore.Ensure(data)
 	return data
 end
 

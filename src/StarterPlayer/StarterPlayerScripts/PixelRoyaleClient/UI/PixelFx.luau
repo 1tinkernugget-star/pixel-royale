@@ -16,6 +16,7 @@ local Signal = require(PR.Util.Signal)
 local CosmeticArt = require(PR.Sprites.CosmeticArt)
 local SpriteRenderer = require(PR.Sprites.SpriteRenderer)
 local GameConfig = require(PR.Config.GameConfig)
+local SettingsState = require(PR.SettingsState)
 
 local PixelFx = {}
 
@@ -143,6 +144,7 @@ local function newEffect(spec, loop)
 		props = {},
 		finishing = false,
 		done = false,
+		flashOff = SettingsState.Get("ReducedFlashing") == true, -- read when the effect starts
 	}
 end
 
@@ -152,7 +154,8 @@ local function spawnBurst(e, b)
 	local from = b.from or "center"
 	local colors = b.colors or { Color3.new(1, 1, 1) }
 	local halfW, halfH = e.W / 2, e.H / 2
-	for _ = 1, b.count or 0 do
+	-- Particles setting: 0 spawns nothing, the effect still runs its course and fires Finished.
+	for _ = 1, SettingsState.ParticleCount(b.count or 0) do
 		if #e.particles >= MAX_PER_EFFECT or liveCount >= MAX_LIVE then
 			break
 		end
@@ -305,7 +308,7 @@ local function stepEffect(e)
 
 	-- Flash: one square of colour for a short window.
 	local fl = spec.flash
-	if fl then
+	if fl and not e.flashOff then
 		if e.t >= fl.t and e.t < fl.t + fl.life then
 			if e.flashFrame == nil then
 				local f = acquireFrame()

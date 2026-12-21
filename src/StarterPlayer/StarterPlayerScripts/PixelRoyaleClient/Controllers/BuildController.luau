@@ -43,6 +43,7 @@ function BuildController:Init(registry)
 	self.PR = pr
 	self.Signal = require(pr:WaitForChild("Util", 10):WaitForChild("Signal", 10))
 	self.Constants = require(pr:WaitForChild("Constants", 10))
+	self.Settings = require(pr:WaitForChild("SettingsState", 10))
 	self.BuildModeChanged = self.Signal.new()
 	self.MaterialChanged = self.Signal.new()
 	self.building = false
@@ -292,7 +293,8 @@ function BuildController:_onRender()
 	local now = os.clock()
 	local cf, size = self:_evaluate(hrp, now)
 	local p = self.preview
-	if self.ShowPreview and cf then
+	-- BuildPreview setting off: no ghost. Building works the same; the banner still names the material.
+	if self.ShowPreview and cf and self.Settings.Get("BuildPreview") ~= false then
 		ghost.CFrame = cf
 		ghost.Size = size
 		ghost.Color = if p.valid then VALID_COLOR else INVALID_COLOR

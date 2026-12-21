@@ -28,6 +28,7 @@ local PageKit = require(script.Parent.PageKit)
 local PixelFx = require(script.Parent.PixelFx)
 local Trove = require(ReplicatedStorage.PixelRoyale.Util.Trove)
 local ProgressConfig = require(ReplicatedStorage.PixelRoyale.Config.ProgressConfig)
+local AudioCue = require(ReplicatedStorage.PixelRoyale.AudioCue)
 
 local Colors = Theme.Colors
 local FRAME = 1 / 60
@@ -349,13 +350,17 @@ function ProgressToasts:_onEvent(kind: string, payload)
 		local q = ProgressConfig.GetQuest(payload.id)
 		local text = q and q.quest.text or 'QUEST'
 		local xp = math.floor(tonumber(payload.xp) or 0)
+		AudioCue.Play('UiQuest')
 		self:Compact('QUEST DONE: ' .. text .. '  +' .. PageKit.Commas(xp) .. ' XP', 'gold', 3)
 	elseif kind == 'QuestBonus' then
 		local scope = payload.scope == 'weekly' and 'WEEKLY' or 'DAILY'
 		self:Compact('ALL ' .. scope .. ' QUESTS DONE', 'gold', 3)
 	elseif kind == 'Bonus' then
 		local coins = math.floor(tonumber(payload.coins) or 0)
-		if coins > 0 then self:Compact('+' .. PageKit.Commas(coins) .. ' PIXEL COINS', 'gold', 2.5) end
+		if coins > 0 then
+			AudioCue.Play('UiReward')
+			self:Compact('+' .. PageKit.Commas(coins) .. ' PIXEL COINS', 'gold', 2.5)
+		end
 	elseif kind == 'Level' then
 		self:_banner('LevelUp', payload)
 	elseif kind == 'Tier' then
@@ -367,7 +372,8 @@ function ProgressToasts:_onEvent(kind: string, payload)
 	elseif kind == 'Settled' then
 		if type(payload.rewards) == 'table' and #payload.rewards > 0 then
 			local season = math.floor(tonumber(payload.season) or 0)
-			self:_rewards('SEASON ' .. tostring(season) .. ' REWARDS', payload.rewards, nil)
+			AudioCue.Play('UiReward')
+				self:_rewards('SEASON ' .. tostring(season) .. ' REWARDS', payload.rewards, nil)
 		end
 	end
 end
@@ -447,7 +453,8 @@ function ProgressToasts:_playBanner(kind: string, payload)
 		task.wait(IN_FRAMES * FRAME)
 		UIKit.Tween(root, { Position = UDim2.new(0.5, 0, 0, topY) }, 2 * FRAME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		task.wait(2 * FRAME)
-		local burst = self:Fx(fx, root, { zIndex = 20 })
+		AudioCue.Play(kind == 'LevelUp' and 'UiLevelUp' or kind == 'Achievement' and 'UiAchievement' or 'UiTierUp')
+			local burst = self:Fx(fx, root, { zIndex = 20 })
 		if burst then trove:Add(function() burst:Stop() end) end
 		task.wait(self.Hold)
 		UIKit.Tween(root, { Position = UDim2.new(0.5, 0, 0, hiddenY) }, OUT_FRAMES * FRAME, Enum.EasingStyle.Quad, Enum.EasingDirection.In)

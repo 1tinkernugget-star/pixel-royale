@@ -5,7 +5,9 @@
 -- its left neighbour. A white shine sweeps across every 4 s and tints the letters it passes in 3 steps.
 -- The Heartbeat connection exists only while active.
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local SettingsState = require(ReplicatedStorage.PixelRoyale.SettingsState)
 local UIKit = require(script.Parent.Parent.UIKit)
 local Theme = require(script.Parent.Parent.Theme)
 local Colors = Theme.Colors
@@ -145,7 +147,8 @@ function Logo:_setGlint(arm)
 end
 
 function Logo:_update(dt)
-	self.t += dt
+	-- PixelArt setting: bob and shine run at SpriteRate (0 = the logo stands still).
+	self.t += dt * SettingsState.SpriteRate()
 	local t = self.t
 	local tq = math.floor(t * STEP_RATE) / STEP_RATE
 	local phase = t % SHINE_PERIOD

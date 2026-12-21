@@ -7,7 +7,9 @@
 -- One Heartbeat connection, created by SetActive(true) and disconnected by SetActive(false).
 -- GuiObject budget: about 107 instances in total (limit 120).
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local SettingsState = require(ReplicatedStorage.PixelRoyale.SettingsState)
 local UIKit = require(script.Parent.Parent.UIKit)
 local Theme = require(script.Parent.Parent.Theme)
 local Colors = Theme.Colors
@@ -102,7 +104,8 @@ function Background.new(parent, registry)
 end
 
 function Background:_update(dt)
-	self.t += dt
+	-- PixelArt setting: the whole background (clouds, hills, twinkling stars) runs at SpriteRate; 0 = still.
+	self.t += dt * SettingsState.SpriteRate()
 	local t = self.t
 	local cs = math.floor(t * CLOUD_SPEED) % TILE_W
 	if cs ~= self.cloudStep then

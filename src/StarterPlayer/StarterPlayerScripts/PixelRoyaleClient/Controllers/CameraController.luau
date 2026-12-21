@@ -14,11 +14,14 @@ local CameraController = {
 local RENDER_NAME = "PR_Camera"
 local ZOOM_EASE_RATE = 8      -- per second, zoom easing
 local SNAP_DISTANCE = 100     -- studs; new focus further than this snaps
+local ZOOM_MIN, ZOOM_MAX = 50, 110 -- view height range of CameraZoom and the zoom keys (ARCHITECTURE section 72)
 
 function CameraController:Init(registry)
 	self.Registry = registry
 	local pr = ReplicatedStorage:WaitForChild("PixelRoyale", 10)
 	self.Config = require(pr:WaitForChild("Config", 10):WaitForChild("CameraConfig", 10))
+	self.Settings = require(pr:WaitForChild("SettingsState", 10))
+	self.Constants = require(pr:WaitForChild("Constants", 10))
 	local cfg = self.Config
 	self.ViewTarget = cfg.ViewHeight
 	self.ViewHeight = cfg.ViewHeight
@@ -72,6 +75,21 @@ function CameraController:Start()
 		end)
 	end
 
+	-- CameraZoom: the view follows the setting now and on every change. Becoming alive sets it again.
+	self.Settings.Observe("CameraZoom", function(value)
+		if type(value) == "number" then
+			self.ViewTarget = math.clamp(value, ZOOM_MIN, ZOOM_MAX)
+		end
+	end)
+	Players.LocalPlayer:GetAttributeChangedSignal(self.Constants.PlayerAttr.Alive):Connect(function()
+		if Players.LocalPlayer:GetAttribute(self.Constants.PlayerAttr.Alive) == true then
+			local zoom = self.Settings.Get("CameraZoom")
+			if type(zoom) == "number" then
+				self.ViewTarget = math.clamp(zoom, ZOOM_MIN, ZOOM_MAX)
+			end
+		end
+	end)
+
 	RunService:BindToRenderStep(RENDER_NAME, Enum.RenderPriority.Camera.Value + 1, function(dt)
 		self:_update(dt)
 	end)
@@ -79,7 +97,7 @@ end
 
 function CameraController:_adjustZoom(delta)
 	local cfg = self.Config
-	self.ViewTarget = math.clamp(self.ViewTarget + delta, cfg.MinViewHeight, cfg.MaxViewHeight)
+	self.ViewTarget = math.clamp(self.ViewTarget + delta, ZOOM_MIN, ZOOM_MAX)
 end
 
 -- Returns the focus position and the part it came from, or nil.
@@ -112,6 +130,7 @@ function CameraController:_update(dt)
 		return
 	end
 	local cfg = self.Config
+	local sens = self:_sensitivity()
 
 	-- The default camera module flips CameraType back to Custom; re-assert Scriptable every frame.
 	if camera.CameraType ~= Enum.CameraType.Scriptable then
@@ -125,7 +144,7 @@ function CameraController:_update(dt)
 		elseif part ~= self.LastPart and (focus - self.Pos).Magnitude > SNAP_DISTANCE then
 			self.Pos = focus
 		else
-			local follow = 1 - math.exp(-(cfg.FollowSharpness or 12) * dt)
+			local follow = 1 - math.exp(-(cfg.FollowSharpness or 12) * sens * dt)
 			self.Pos = self.Pos:Lerp(focus, follow)
 		end
 		self.LastPart = part
@@ -134,7 +153,7 @@ function CameraController:_update(dt)
 		return
 	end
 
-	self.ViewHeight = self.ViewHeight + (self.ViewTarget - self.ViewHeight) * (1 - math.exp(-ZOOM_EASE_RATE * dt))
+	self.ViewHeight = self.ViewHeight + (self.ViewTarget - self.ViewHeight) * (1 - math.exp(-ZOOM_EASE_RATE * sens * dt))
 	if self.Ortho then
 		camera.OrthographicSize = self.ViewHeight
 	end
@@ -154,6 +173,15 @@ function CameraController:_update(dt)
 	camera.CFrame = base * CFrame.new(shake.X, shake.Y, 0)
 end
 
+-- CameraSensitivity setting as a factor (100 % = 1): scales how fast the camera follows and zooms.
+function CameraController:_sensitivity(): number
+	local v = self.Settings.Get("CameraSensitivity")
+	if type(v) == "number" and v > 0 then
+		return v / 100
+	end
+	return 1
+end
+
 -- Attach the camera to a part, or nil to follow the local character again.
 function CameraController:SetTarget(part)
 	if typeof(part) == "Instance" and part:IsA("BasePart") then
@@ -164,8 +192,7 @@ function CameraController:SetTarget(part)
 end
 
 function CameraController:Shake(intensity, duration)
-	local settings = self.Registry and self.Registry.Settings
-	if settings and settings.ScreenShake == false then
+	if self.Settings.Get("ScreenShake") == false then
 		return
 	end
 	if type(intensity) ~= "number" or type(duration) ~= "number" or duration <= 0 then

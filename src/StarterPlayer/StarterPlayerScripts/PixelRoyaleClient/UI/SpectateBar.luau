@@ -15,7 +15,7 @@ function SpectateBar:Init(registry, playerGui)
     self.IsOpen = false
     self.Current = nil
 
-    local gui = UIKit.ScreenGui('PR_Spectate', playerGui)
+    local gui = UIKit.ScreenGui('PR_Spectate', playerGui, { Hud = true })
     gui.DisplayOrder = 40 -- ARCHITECTURE 38 ladder
     self.Gui = gui
     local root = Instance.new('CanvasGroup')

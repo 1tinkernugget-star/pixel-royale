@@ -1580,3 +1580,107 @@ Same as §0, plus: work only on your files; no Play mode unless your task says s
 - Checked: 85 server rule checks, 10 quest reset checks, 42 tier purchase cases, and live Play runs at 1280 x 720 and on a simulated iPhone 17 Pro with simulated receipts.
   Not checked: real Robux purchases, real DataStore saving, two or more players, real phones and gamepads, and the look of animations in
   motion (the PC display was asleep, so Studio did not render; layouts were drawn from exported GUI data).
+
+---
+
+# Phase 9 — Settings, audio, cross-platform (contract)
+
+## 70. Rules for this phase
+- Every setting must visibly or audibly do what its line in the menu says. No decorative control.
+- One source of truth: `Config.SettingsConfig` (list, ranges, defaults, reserved keys, rebindable actions) → `SettingsCore` (rules, shared by server and client) → `SettingsState` (values in force on the client). Nobody writes a second list.
+- Read a setting with `SettingsState.Get(key)` at the moment you need it, or `SettingsState.Observe(key, fn)` when something has to change right away. Never cache a value at require time. `SettingsState` works before `SettingsController` runs (defaults).
+- Performance mode is already folded into `SettingsState` (it forces PixelArt Low, Particles Off, Shadows off). Do not test `PerformanceMode` in effect code.
+- Sounds: `AudioCue.Play(name, position?, opts?)`; names and volumes only in `Config.AudioConfig`.
+- Settings never give an advantage by data: hiding effects is fine, information (storm edge, enemies, loot, walls and their health) must stay visible at every quality level.
+- Key hints on screen come from `InputController.ActionKeys` (live), never from `Config.Keybinds`.
+
+### Owners (nobody edits a file of somebody else; ask the orchestrator)
+| Owner | Files |
+|---|---|
+| CORE | NEW `Services.SettingsService`, `Data.ProfileCore`, NEW `Controllers.SettingsController`, `Controllers.InputController`, `Controllers.MovementController`, `Controllers.CameraController`, `Controllers.BuildController`, NEW `Controllers.AutoPickupController`, `Controllers.InventoryController`, NEW `UI.KeyNames`, `UI.Hotbar`, `UI.BuildBanner` |
+| EFFECTS | NEW `Controllers.GraphicsController`, `UI.PixelFx`, `Sprites.SpriteAnimator`, `Controllers.StormController`, `WallRenderController`, `PropSpriteController`, `CharacterSpriteController`, `LootSpriteController`, `CombatController`, `CosmeticFxController`, `UI.LobbyFX.*`, `UI.Transitions` |
+| AUDIO | NEW `Controllers.AudioController` (+ helper modules inside a folder `PixelRoyaleClient.Audio`), `UI.ProgressToasts`, `UI.ChestOpening`, `UI.Toasts` |
+| MENU | NEW `UI.SettingsScreen` (+ helper modules `UI.SettingsRows`, `UI.TouchEditor` if useful), `UI.SettingsPanel`, `UI.TouchControls`, `UI.HUDScreen`, `UI.SpectateBar`, `UI.UIKit`, `UI.PageKit`, `UI.LobbyScreen`, `Controllers.UIController`, `UI.EndScreen` |
+| Orchestrator | `Config.SettingsConfig`, `Config.AudioConfig`, `Config.Keybinds`, `Net`, `SettingsCore`, `SettingsState`, `AudioCue` |
+
+## 71. Data
+`SettingsConfig.Settings`: 20 settings in 4 categories. `SettingsCore` functions: `Check`, `Sanitize`, `Accept(stored, raw)`, `Full(sparse, env)`, `Effective(full)`, `DefaultOf(key, env)`, `KeysOf(binds, id, device)`, `DefaultKeys`, `Conflict`, `Bind(binds, id, device, keyName, swap)`, `BuildBindings(binds)`, `CheckTouchPos`, `Ensure(data)`, `KeyItem(name)`, `DeviceOf(item)`, `IsReserved(name)`, `CanRebind(id, device)`. device is "kb" (keyboard and mouse) or "pad".
+Saved in the profile as `data.Settings`: only what differs from the defaults, `{ [key] = value, Binds = { kb = { Reload = { "T" } }, pad = {...} }, TouchPos = { Build = { x, y } } }`. Additive field, schema stays 1; `ProfileCore.NewData` and `Reconcile` call `SettingsCore.Ensure(data)` next to `WalletCore.Ensure`.
+Device wishes: when Roblox asks for reduced motion (`GuiService.ReducedMotionEnabled`), shake is off and flashes are reduced until the player chooses otherwise (`env.reducedMotion`, `motionDefault`).
+
+## 72. CORE: server, SettingsController, input, camera, pickup, hints
+**Services.SettingsService** (Priority 46, after DataService). RemoteFunctions (Net.Definitions has them):
+- `RequestSettings()` → `{ ok = true, settings = sparse }`; waits for the profile (`DataService:WaitForProfile`), `{ ok = false, reason = "NOT_READY" }` when it never comes. Limit 1/s burst 3.
+- `RequestSaveSettings(raw)` → limiter `SettingsConfig.SaveRate` / `SaveBurst` (`{ ok = false, reason = "RATE" }`), `raw` must be a table; `clean, refused = SettingsCore.Accept(profile.Settings, raw)`; write with `DataService:Update`; return `{ ok = true, settings = clean, refused = refused }`. Never trusts names, ranges or keys from the client. Remove limiter entries when a player leaves.
+
+**Controllers.SettingsController** (Priority 8, so it exists before the others). Fields `Changed`, `Saved` (Util.Signal), `Loaded`. Values: `Stored` (sparse, from the server), `Draft` (sparse, what the menu edits).
+- `Init`: env from GuiService; `SettingsState.Replace(SettingsCore.Full({}, env))`; ReducedMotionEnabled changes re-apply.
+- `Start`: load in a task (up to 5 tries, 2 s apart), then `Draft = copy(Stored)`, apply. If it never loads: defaults, `Loaded = false`, play goes on.
+- `GetFull()` full draft · `IsDirty()` · `Set(key, value) → ok` (checked with SettingsCore.Check, live at once) · `Bind(id, device, keyName, swap) → ok, reason?, other?` · `ResetBind(id, device)` · `SetTouchPos(map | nil) → ok` · `Reset(categoryId | nil)` (one category or everything; Controls includes Binds and TouchPos; it changes the draft, saving needs Apply) · `Apply() → { ok, reason }` (yields; stores the server's answer; on failure the draft stays in force and dirty) · `Discard()`.
+- A sparse draft keeps a value only when it differs from `DefaultOf(key, env)`, or when the setting has `motionDefault` and the player set it.
+- Every change of the draft: `SettingsState.Replace(full)`, `InputController:SetBindings(SettingsCore.BuildBindings(binds))` when Binds changed, player attribute `ReducedFlashing` = value, `registry.Settings` = SettingsState.Values, then `Changed:Fire()`.
+- Studio test events in `PlayerGui.PR_DevClient` (BindableEvents, same style as PageKit `Dev`): `SettingsSet(key, value)`, `SettingsBind(id, device, key, swap)`, `SettingsTouchPos(map)`, `SettingsApply`, `SettingsDiscard`, `SettingsReset(cat)`; BindableFunction `SettingsInfo` → `{ loaded, dirty, stored, draft, effective }`.
+
+**InputController**: `SetBindings` fires new signal `BindingsChanged`. While `SettingsState.IsMenuOpen()`: no ActionBegan except "OpenSettings", `IsDown` returns false, `GetAimStick` zero, wheel ignored; when the menu opens, `ActionEnded` fires once for every action that is held (real or virtual) so nothing stays pressed. "OpenSettings" also passes when `gpe` is true for ButtonSelect (Roblox uses that button for its own selection mode). `IsDown` also asks `IsGamepadButtonDown` for connected pads. Wheel: `WheelAction` "Zoom" as today; "Slots" fires PrevSlot (up) / NextSlot (down) while the player is Alive, else zoom.
+`InputController:Capture(device, callback, timeout) → cancel()`: listens to the next raw key for rebinding (default 6 s). callback(result, keyName): "key" with the name, "cancel" (Escape, or ButtonSelect on the pad), "reserved" (keeps listening), "device" (keeps listening, wrong device), "timeout". While capturing nothing else in the game gets input, `GuiService.SelectedObject` is nil and `GuiService.GuiNavigationEnabled` is false (restored after). The key press that started the capture (mouse click, ButtonA, Return) must not count.
+**MovementController**: `SprintMode` "Toggle": a press of Sprint switches it on the keyboard as L3 does today, holding means nothing. "Hold": as today.
+**CameraController**: Shake reads `SettingsState.Get("ScreenShake")`; `CameraZoom` sets `ViewTarget` now, on every change, and when the local player becomes Alive; zoom keys still move it in steps of 10 between 50 and 110; follow sharpness and zoom easing are multiplied by CameraSensitivity / 100.
+**BuildController**: the ghost follows `BuildPreview` (building works the same without it; the build banner still tells the material).
+**AutoPickupController** (Priority 86): every 0.15 s while Alive, menu closed or open, not dead: nearest drop within 5 studs that fits the mode. "Supplies": ammo and materials below their caps. "All": also weapons and consumables, only when a slot is free or a consumable stack has room, and never drops with attribute `FromPlayer`. Sends `RequestPickup` like CombatController; one request per 0.25 s, the same drop again only after 1.5 s; never causes a swap or an "INVENTORY FULL" message (check the snapshot first).
+**UI.KeyNames**: `Short(name | EnumItem) → "R"`, `"LMB"`, `"RT"`; `Long(...) → "LEFT SHIFT"`, `"MOUSE 2"`, `"RIGHT TRIGGER"`. Letters through `UserInputService:GetStringForKeyCode` (keyboard layout), pad names Xbox style. Hotbar.Glyph uses it (mouse buttons too). Hotbar slot numbers, the prompt, and BuildBanner read `InputController.ActionKeys` and refresh on `BindingsChanged`; an action without a key shows no bracket.
+
+## 73. EFFECTS: graphics settings
+**GraphicsController** (Priority 36): Lighting effects by PixelArt: High = all as they are in the place, Medium = Bloom only, Low = Bloom, SunRays, DepthOfField off (remember and restore the original Enabled values).
+**Particles** (`SettingsState.ParticleCount(n)`): PixelFx bursts (0 = no particles; an effect still finishes and fires Finished), dust, chips, wall debris and `_pixel` sparks, storm pixels, ambient skin particles. Tracers, hit markers and the storm wall itself always show.
+**PixelArt** (`SettingsState.SpriteRate()`): Low = decorative animation stands still: animated icons and cards (SpriteAnimator option `ambient = true` or an equal rule in `PageKit.Icon` callers: SpriteAnimator decides by `opts.preload`/set so callers need no change), wall skin ambient frames, loot bob and glow pulse, storm wall flicker and extra haze layers, lobby background effects. Medium = half speed / half layers. Walking, idle, aiming, building and damage animation of characters and walls always run. A frozen animation shows a complete frame.
+**Shadows**: flat pixel blobs (black cylinder, height 0.1, transparency 0.7, no collision, query, touch or cast) under characters (existing `PR_Shadow`), and new ones under trees, rocks, bushes and other props: width 0.8 × the sprite's width, at ground +0.05, client only, in one folder, removed with the prop. `Shadows` off removes them all from the world; on brings them back. Real `GlobalShadows` stays off.
+**ReducedFlashing**: no red hurt flash (exists), no storm lightning flicker (one steady dim bolt or none), PixelFx `flash` squares off, wall hit / done white flashes and scaffold blink replaced by steady colours, no blinking warnings. Transitions wipe stays.
+**CombatController**: `DamageNumbers` off hides damage numbers on players, dummies and walls; the "+10 WOOD" harvest text stays. Cues: `Shot_<itemId>` at the local shot, `Swing`, `DryFire`, `ReloadStart` when a local reload begins, `HitPlayer` on DamageFx Hit, `Hurt` on Hurt. Other players' shots are AUDIO's.
+Cues here too: `Break_<Material>` / `Build_<Material>` / `Harvest_<Material>` at the place where the picture effect is drawn (WallRenderController, CombatController or PropSpriteController, once per event), `Thunder` with a bolt (StormController).
+
+## 74. MENU: settings screen, touch layout, HUD size
+**UI.SettingsScreen** (screen in UIController SCREEN_ORDER after TouchControls; ScreenGui `PR_Settings`, DisplayOrder 59, below Transitions). Works in the lobby, in a match, while spectating. `Open(tabId?)`, `Close()`, `Toggle()`, `IsOpen`. Opened by the lobby SETTINGS button, by the action OpenSettings (P, controller View button) and by a small gear button in the match (always there on touch; on desktop too, with the key under it). Opening: `SettingsState.SetMenuOpen(true)`, `PageKit.OpenModal()`, dim 0.45, panel pops in; B, the close button or the key again closes. In a match a line says "THE MATCH KEEPS RUNNING". The menu closes by itself never; dying does not close it.
+Panel: desktop 1080 × 700 logical (never larger than the screen minus 24), phone the whole root minus 8. Header: SETTINGS, tab buttons AUDIO / GRAPHICS / GAMEPLAY / CONTROLS (+ OWNER for the owner), close X. Body: a scrolling list of rows drawn from `SettingsConfig` (row 72 desktop, 104 phone): name (20 / 26 px), hint (14 / 20 px), control on the right. Footer: state text ("ALL CHANGES SAVED" / "NOT SAVED YET"), RESET TO DEFAULT, APPLY (green, disabled when nothing changed).
+Controls: slider = minus button, pixel track with a block handle (drag, click, or left / right on a controller), plus button, value text such as "80%"; toggle = ON (green) / OFF; choice = all options as buttons, the current one gold. Changes are live at once (preview) and saved with APPLY. Rows forced by performance mode are greyed with "SET BY PERFORMANCE MODE". Closing with changes that are not saved asks: KEEP CHANGES (applies) / UNDO CHANGES. RESET asks: THIS PAGE / EVERYTHING / CANCEL.
+CONTROLS: `touch` settings and EDIT TOUCH LAYOUT on touch devices; the key list (groups from `ActionGroups`; columns KEYBOARD + MOUSE and CONTROLLER) when the device has a keyboard or a pad. A key cell shows its keys (`KeyNames.Long`, "-" for none); press it → "PRESS A KEY" (Esc cancels) through `InputController:Capture`; reserved key → "THAT KEY IS RESERVED"; conflict → dialog "E IS USED BY PICK UP / OPEN" SWAP / CANCEL. A small arrow button per changed row puts the default back.
+Controller: something is selected on open, selection stays inside the panel, LB / RB change tabs, B closes, dialogs take the selection and give it back. No selection box for mouse and touch.
+**UI.SettingsPanel**: only the lobby button (visible to everybody) → `SettingsScreen:Open()`. The two owner tools move, unchanged in behaviour and still checked by the server, into the OWNER tab.
+**UIKit**: `ScreenGui(name, gui, { Hud = true })` multiplies the scale by HudScale / 100 (phone: at most `phoneMax`) and follows it live; used by HUDScreen and SpectateBar. `UIKit.Button` and `PageKit.Hit` play `UiHover` (mouse enter, controller selection) and `UiClick`; options `Sound = "UiTab"` / `"UiBack"` / false. `GameConfig.HUDScale` is no longer read.
+**UI.TouchControls**: sizes × TouchSize / 100, transparency from TouchOpacity (100 = as today; the picture never blocks touches less), positions from `TouchPos` (px from the bottom-right corner to the centre, clamped so every control is fully on the screen). `GetReservedLeft()` = left edge of the bottom cluster in effective px from the right edge, counting only controls whose box reaches into the hotbar band; signal `LayoutChanged`. HUDScreen uses it in place of TOUCH_LEFT_EFF and relayouts. `BeginEdit(onDone)` / `EndEdit(save)`: full-screen editor over a dim background, works in the lobby too: controls can be dragged, stay on the screen, a control dropped on another one goes back; buttons SAVE LAYOUT, DEFAULT LAYOUT, CANCEL; the result goes to `SettingsController:SetTouchPos`.
+Every tap target on touch ≥ 44 px on the screen, text ≥ 14 px (hints ≥ 11 px).
+
+## 75. AUDIO
+**AudioController** (Priority 37). Graph, client only, folder `SoundService.PR_Audio`: voices → `AudioFader` Sfx / Ui / Music → `AudioFader` Master → `AudioLimiter` → own `AudioDeviceOutput`; every link an explicit `Wire`. Bus volumes = `AudioConfig.Gain(setting)`, live through `SettingsState.Observe`.
+World sounds: pooled `AudioPlayer` → `Wire` → `AudioEmitter` in an `Attachment` at the position, and one own `AudioListener` at the point the camera looks at (`CameraController.Pos`, facing world -Z so left and right match the screen) → Sfx fader. `AudioInteractionGroup = "PR"` on emitters and listener, so Roblox's default camera listener does not play them a second time. Distance curve from `range`: 1 at 0, 0.6 at a third, 0 at range. A position farther than `range` starts nothing.
+Voices are made once per cue (`voices`), never per play; when all are busy the oldest restarts. `gap`, `pitch`, `volume`, `at` as described in AudioConfig. All cue assets are loaded in the background after the lobby is up.
+**Music** state: Lobby (not in a match) → Match (Alive or spectating) → Final (AliveCount ≤ FinalAlive with more than that at the start, or StormPhase ≥ 4) → Victory sting on YouPlaced with place 1, then Lobby. Crossfade `CrossfadeTime`. A volume of 0 stops the players instead of running silently.
+**Game events** without touching other files: CombatFx "Shot" and "Melee" of other players (own ones are played by CombatController), CosmeticFx Elim → PlayerOut, DamageFx none, MatchEvent (MatchStarted, StormPhase / warning, SupplyDrop, Eliminated by me → Elimination, YouPlaced > 1 → Defeat), InventorySync (item gained → PickupItem, ammo or material gained outside harvesting → PickupSupply, slot changed → SlotChange, reload finished → ReloadDone, used heal / shield → HealDone / ShieldDone), BuildController signals (BuildMode, MaterialChange), MoveState Slide → Slide, storm damage → StormHit, chest opened → ChestOpen, storm wind loop. ProgressToasts, ChestOpening and Toasts call cues directly (UiLevelUp, UiTierUp, UiQuest, UiAchievement, UiReward, UiChestCharge, UiChestReveal, UiNotify, UiError for "bad" toasts).
+**Footsteps** for every visible character: one `Footstep` per `StepStuds` walked on the ground (0.7 × louder while sprinting is not needed; keep it simple), own steps without position. Roblox's own character sounds are silenced by AudioController, so nothing plays outside the volume settings.
+Studio test function `PR_DevClient.AudioInfo` (BindableFunction) → `{ buses = { Master, Music, Sfx, Ui }, music = state, counts = { [cue] = plays }, voices = n, peak = AudioAnalyzer peak on the master }`.
+
+## 76. Tests (orchestrator, Play)
+T9.1 shake off · T9.2 HUD size 80 / 100 / 120 · T9.3 rebinding, swap, reserved key, rejoin · T9.4 controller zoom, menu by controller only · T9.5 phone 844 × 390 and tablet 1024 × 768 · T9.6 invalid saves refused · T9.7 every audio bus changes the measured level · T9.8 each graphics setting changes the picture · T9.9 auto pickup modes · T9.10 reset, discard, apply · T9.11 performance mode restores the player's own choices.
+
+## 77. Phase 9 as built (deviations and additions)
+- Place saved as version 41 on 2026-12-21 (not published). 20 client controllers, 18 services.
+- **Test hooks**: `PR_DevClient` is a ScreenGui with ResetOnSpawn off, made by the client bootstrap in Studio only (a Folder in PlayerGui is wiped at every
+  spawn). BindableEvents run deferred: wait a frame before you read `SettingsInfo`.
+- **Default character sounds**: an empty `RbxCharacterSounds` LocalScript did not replace Roblox's own; AudioController silences them instead.
+- **Cues**: `Build_<Material>` plays once, when the wall is placed, not again when it is finished. `ReloadStart` comes from the inventory snapshot.
+  Thunder has a gap of 9 s and a range of 160. `Toasts:Show` takes an optional 4th parameter, the cue (a purchase plays `UiPurchase`).
+- **HUD size**: `UIKit.HudMax()` is the biggest size that fits the screen (`HUD_MIN_W` = 1330 logical px for health box, hotbar and materials; phones
+  100). The slider ends there and a saved bigger value is capped, so every step does something: 120 at 16:9, 110 at 1256 x 764, 100 on a phone or a 4:3 tablet.
+- **Touch layout**: positions are px at button size 100 %, from the bottom-right corner, and the whole layout grows with TouchSize. On a phone, buttons
+  bigger than 100 % also move up onto the hotbar (`PHONE_BAND` 70) instead of pushing it over the materials. Only controls that reach down into the hotbar
+  band count for `GetReservedLeft` (320 at the default layout). The controls use the area below the Roblox top bar. The editor hides the menu while it is open.
+- **Menu on a phone**: title, tabs and close button share one row. The dark layer reaches past the safe area.
+- **Controller**: the menu takes the selection when Gamepad is the preferred input, or when something else was selected. LB / RB, B and the capture of a
+  key never act twice: 0.1 s quiet after a capture or the touch editor (`QuietUntil`), and InputController ignores the press that closes the menu (B is also
+  the build button). ButtonX does not close.
+- **Gear button** in the match: 44 px, 56 on touch, 48 logical on big screens; toasts sit left of it. RESET is hidden on the OWNER page.
+- `Hotbar.PROMPT_WIDTH` = 616, the width of the hotbar, so the prompt never covers the health box.
+- The movement keys W A S D stay Roblox's own: they are reserved and cannot be rebound.
+- Measured: camera reaches 90 % of a 15 stud jump after 0.40 / 0.20 / 0.11 s at sensitivity 50 / 100 / 200. Peak level on the master: lobby music 0.13 at 50 %,
+  0.50 at 100 %, 0.13 with the master at 40 %; music, effects, menu sounds and master each measure 0 at 0 %.
+- Not checked: a real phone, tablet or controller. Studio's simulator does not report a connected pad, so moving the selection was checked with the arrow keys
+  (same Roblox navigation) and the pad buttons with simulated presses. Also not checked: saving in a real DataStore, two or more players.

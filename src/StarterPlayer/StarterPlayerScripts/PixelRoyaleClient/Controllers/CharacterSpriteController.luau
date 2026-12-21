@@ -34,6 +34,7 @@ function CharacterSpriteController:Init(registry)
 	self.SpriteForge = require(sprites:WaitForChild("SpriteForge", 10))
 	self.SpriteAnimator = require(sprites:WaitForChild("SpriteAnimator", 10))
 	self.SpriteRenderer = require(sprites:WaitForChild("SpriteRenderer", 10))
+	self.SettingsState = require(pr:WaitForChild("SettingsState", 10))
 	self.Palettes = require(sprites:WaitForChild("Palettes", 10))
 	self.PixelFx = require(script.Parent.Parent:WaitForChild("UI", 10):WaitForChild("PixelFx", 10))
 	-- Skin particles and dust colours (SkinArt.Fx); optional, the base look works without them.
@@ -334,7 +335,7 @@ end
 
 -- A skin's ambient particles around the body (sparkles, smoke, motes). Skipped far from the camera.
 function CharacterSpriteController:_ambient(hrp, spec)
-	if self.PixelFx == nil or spec == nil or not nearCamera(hrp.Position) then
+	if self.PixelFx == nil or spec == nil or self.SettingsState.ParticleScale() <= 0 or not nearCamera(hrp.Position) then
 		return
 	end
 	pcall(self.PixelFx.PlayWorld, hrp.Position + Vector3.new(0, AMBIENT_HEIGHT, 0), spec, { maxDistance = 200 })
@@ -343,7 +344,7 @@ end
 -- One dust puff at a character's feet, kicked away from the facing side, in the skin's dust colours when it has
 -- them. Skipped far from the camera.
 function CharacterSpriteController:_dust(hrp, flipped, kind, set)
-	if self.PixelFx == nil then
+	if self.PixelFx == nil or self.SettingsState.ParticleScale() <= 0 then
 		return
 	end
 	local pos = hrp.Position
@@ -455,7 +456,7 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	shadow.Shape = Enum.PartType.Cylinder
 	shadow.Size = Vector3.new(0.1, 3.2, 3.2)
 	shadow.Color = Color3.new(0, 0, 0)
-	shadow.Transparency = 0.65
+	shadow.Transparency = 0.7
 	shadow.Material = Enum.Material.SmoothPlastic
 	shadow.CanCollide = false
 	shadow.CanQuery = false
@@ -463,14 +464,20 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	shadow.Massless = true
 	shadow.Anchored = false
 	shadow.CastShadow = false
-	shadow.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - HRP_CENTRE_HEIGHT + 0.05, hrp.Position.Z)
-		* CFrame.Angles(0, 0, math.rad(90))
-	shadow.Parent = character
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = hrp
 	weld.Part1 = shadow
 	weld.Parent = shadow
+	-- Shadows setting: off = out of the world (costs nothing), on = back under the feet (the player walked on meanwhile).
+	local stopShadowSetting = self.SettingsState.Observe("Shadows", function(on)
+		if on then
+			shadow.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - HRP_CENTRE_HEIGHT + 0.05, hrp.Position.Z)
+				* CFrame.Angles(0, 0, math.rad(90))
+		end
+		shadow.Parent = if on then character else nil
+	end)
 	ctrove:Add(shadow)
+	ctrove:Add(stopShadowSetting)
 
 	-- Animation state.
 	local rec = {
@@ -487,7 +494,7 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 			rec.animator:Destroy()
 			rec.animator = nil
 		end
-		rec.animator = self.SpriteAnimator.new(spriteFrame, rec.set)
+		rec.animator = self.SpriteAnimator.new(spriteFrame, rec.set, { ambient = false }) -- characters always animate
 		rec.animator:SetFlipped(rec.flipped)
 		rec.animator:Play(rec.anim, rec.fps)
 	end

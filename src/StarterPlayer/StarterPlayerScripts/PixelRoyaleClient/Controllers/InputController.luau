@@ -5,6 +5,9 @@
 
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local VIRTUAL_AIM_HOLD = 0.3   -- seconds a released virtual aim is still returned by GetVirtualAim
 
@@ -59,6 +62,9 @@ function InputController:SetBindings(tbl)
 	end
 	self.KeyToActions = keyToActions
 	self.ActionKeys = actionKeys
+	if self.BindingsChanged then
+		self.BindingsChanged:Fire()
+	end
 end
 
 function InputController:Init(registry)
@@ -67,8 +73,14 @@ function InputController:Init(registry)
 	local pr = ReplicatedStorage:WaitForChild("PixelRoyale", 10)
 	local config = pr:WaitForChild("Config", 10)
 	local Signal = require(pr:WaitForChild("Util", 10):WaitForChild("Signal", 10))
+	self.Settings = require(pr:WaitForChild("SettingsState", 10))
+	self.Core = require(pr:WaitForChild("SettingsCore", 10))
+	self.Config = require(config:WaitForChild("SettingsConfig", 10))
+	self.Constants = require(pr:WaitForChild("Constants", 10))
+	self.capture = nil -- set while Capture listens for a new key
 	self.ActionBegan = Signal.new()
 	self.ActionEnded = Signal.new()
+	self.BindingsChanged = Signal.new() -- fired by SetBindings (settings menu, saved settings)
 	self.PreferredInputChanged = Signal.new()
 	self.PreferredInput = readPreferredInput()
 	self.virtualDown = {}
@@ -105,50 +117,97 @@ function InputController:_blocked(gpe)
 end
 
 function InputController:Start()
+	-- Menu open: only OpenSettings reaches the game. Pad Select (gpe true from Roblox's own selection) still opens and closes it.
 	UserInputService.InputBegan:Connect(function(input, gpe)
-		if self:_blocked(gpe) then
+		-- The key that ended a capture must not also act (it may have just been bound to OpenSettings).
+		if self.capture or os.clock() < (self.quietUntil or 0) then
 			return
 		end
-		local actions = self.KeyToActions[input.KeyCode] or self.KeyToActions[input.UserInputType]
-		if actions then
-			for _, action in ipairs(actions) do
+		local selectPad = gpe == true and input.KeyCode == Enum.KeyCode.ButtonSelect
+		if self:_blocked(gpe) and not selectPad then
+			return
+		end
+		local menuOpen = self.Settings.IsMenuOpen()
+		for _, action in ipairs(self:_actionsOf(input)) do
+			if (not gpe or action == "OpenSettings") and (not menuOpen or action == "OpenSettings") then
 				self.ActionBegan:Fire(action)
 			end
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		local actions = self.KeyToActions[input.KeyCode] or self.KeyToActions[input.UserInputType]
-		if actions then
-			for _, action in ipairs(actions) do
-				self.ActionEnded:Fire(action)
-			end
+		for _, action in ipairs(self:_actionsOf(input)) do
+			self.ActionEnded:Fire(action)
 		end
 	end)
 
 	UserInputService.InputChanged:Connect(function(input, gpe)
-		if self:_blocked(gpe) then
+		if self:_blocked(gpe) or self.capture or self.Settings.IsMenuOpen() then
 			return
 		end
 		if input.UserInputType ~= Enum.UserInputType.MouseWheel then
 			return
 		end
-		if input.Position.Z > 0 then
-			self.ActionBegan:Fire("ZoomIn")
-		elseif input.Position.Z < 0 then
-			self.ActionBegan:Fire("ZoomOut")
+		local z = input.Position.Z
+		if z == 0 then
+			return
+		end
+		-- WheelAction "Slots": up = previous item, down = next item (while alive); otherwise zoom.
+		if self.Settings.Get("WheelAction") == "Slots" and self:_alive() then
+			self.ActionBegan:Fire(z > 0 and "PrevSlot" or "NextSlot")
+		else
+			self.ActionBegan:Fire(z > 0 and "ZoomIn" or "ZoomOut")
+		end
+	end)
+
+	-- Opening the menu ends every action that is held (real or virtual), once each, so nothing stays pressed behind it.
+	-- The press that closes the menu (controller B) does nothing else: B is also the build button.
+	self.Settings.MenuChanged:Connect(function(open)
+		if not open then
+			self.quietUntil = math.max(self.quietUntil or 0, os.clock() + 0.05)
+			return
+		end
+		local held = {}
+		for action in pairs(self.ActionKeys or {}) do
+			if self:_rawDown(action) then
+				held[action] = true
+			end
+		end
+		for action in pairs(self.virtualDown or {}) do
+			held[action] = true
+			self.virtualDown[action] = nil
+		end
+		for action in pairs(held) do
+			self.ActionEnded:Fire(action)
 		end
 	end)
 end
 
--- True while any key/button bound to actionName is held.
+-- Actions bound to an input object (key, mouse button or pad button).
+function InputController:_actionsOf(input)
+	return self.KeyToActions[input.KeyCode] or self.KeyToActions[input.UserInputType] or {}
+end
+
+function InputController:_alive(): boolean
+	return Players.LocalPlayer:GetAttribute(self.Constants.PlayerAttr.Alive) == true
+end
+
+-- True while any key/button bound to actionName is held. Always false while the settings menu is open or a key is being captured.
 function InputController:IsDown(actionName)
+	if self.capture or self.Settings.IsMenuOpen() then
+		return false
+	end
 	if self.virtualDown and self.virtualDown[actionName] then
 		return true
 	end
+	return self:_rawDown(actionName)
+end
+
+-- Real keys, mouse buttons and connected gamepad buttons bound to actionName, held now (menu state ignored).
+function InputController:_rawDown(actionName)
 	for _, key in ipairs(self.ActionKeys[actionName] or {}) do
 		if key.EnumType == Enum.KeyCode then
-			if UserInputService:IsKeyDown(key) then
+			if UserInputService:IsKeyDown(key) or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, key) then
 				return true
 			end
 		elseif isMouseButton(key) then
@@ -271,6 +330,9 @@ end
 
 -- Right thumbstick as a Vector2 (X right, Y up); zero inside the 0.2 deadzone.
 function InputController:GetAimStick()
+	if self.Settings.IsMenuOpen() then
+		return Vector2.zero
+	end
 	local states = UserInputService:GetGamepadState(Enum.UserInputType.Gamepad1)
 	for _, state in ipairs(states) do
 		if state.KeyCode == Enum.KeyCode.Thumbstick2 then
@@ -282,6 +344,118 @@ function InputController:GetAimStick()
 		end
 	end
 	return Vector2.zero
+end
+
+-- Anything held right now: mouse buttons, keyboard keys or pad buttons.
+function InputController:_anyHeld(): boolean
+	for _, button in ipairs({ Enum.UserInputType.MouseButton1, Enum.UserInputType.MouseButton2, Enum.UserInputType.MouseButton3 }) do
+		if UserInputService:IsMouseButtonPressed(button) then
+			return true
+		end
+	end
+	if #UserInputService:GetKeysPressed() > 0 then
+		return true
+	end
+	for _, key in ipairs(self.Config.PadKeys) do
+		if UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, Enum.KeyCode[key]) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Waits for the next key or button for a rebinding. device "kb" or "pad". callback(result, keyName):
+--   "key" (keyName: the key to bind), "cancel" (Escape, or pad Select), "reserved" and "device" (keeps listening),
+--   "timeout" (after `timeout` seconds, default 6).
+-- The press that started the capture never counts: listening starts once nothing is held. While capturing the game gets
+-- no input and the GUI selection is off (restored afterwards). Returns cancel(), which stops quietly.
+function InputController:Capture(device: string, callback: (string, string?) -> (), timeout: number?): () -> ()
+	self:CancelCapture()
+	local started = os.clock()
+	local limit = timeout or 6
+	local armed = false
+	local navWas = GuiService.GuiNavigationEnabled
+	local selectedWas = GuiService.SelectedObject
+	GuiService.SelectedObject = nil
+	GuiService.GuiNavigationEnabled = false
+	local cap = { conns = {} }
+	self.capture = cap
+
+	local function finish()
+		if self.capture ~= cap then
+			return
+		end
+		self.capture = nil
+		self.quietUntil = os.clock() + 0.1
+		for _, conn in cap.conns do
+			conn:Disconnect()
+		end
+		GuiService.GuiNavigationEnabled = navWas
+		if selectedWas and selectedWas.Parent then
+			GuiService.SelectedObject = selectedWas
+		end
+	end
+	cap.finish = finish
+
+	local function stop(result: string, name: string?)
+		finish()
+		callback(result, name)
+	end
+
+	table.insert(cap.conns, RunService.Heartbeat:Connect(function()
+		if self.capture ~= cap then
+			return
+		end
+		if os.clock() - started > limit then
+			stop("timeout")
+			return
+		end
+		if not armed and not self:_anyHeld() then
+			armed = true
+		end
+	end))
+
+	table.insert(cap.conns, UserInputService.InputBegan:Connect(function(input)
+		if self.capture ~= cap or not armed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonSelect then
+			stop("cancel")
+			return
+		end
+		local item = nil
+		if input.KeyCode ~= Enum.KeyCode.Unknown then
+			item = input.KeyCode
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.MouseButton3 then
+			item = input.UserInputType
+		end
+		if item == nil then
+			return
+		end
+		local name = item.Name
+		if self.Core.DeviceOf(item) ~= device then
+			callback("device", name)
+			return
+		end
+		if self.Core.IsReserved(name) then
+			callback("reserved", name)
+			return
+		end
+		stop("key", name)
+	end))
+
+	return function()
+		finish()
+	end
+end
+
+-- Stops a running Capture quietly (no callback).
+function InputController:CancelCapture()
+	local cap = self.capture
+	if cap and cap.finish then
+		cap.finish()
+	end
+	self.capture = nil
 end
 
 return InputController

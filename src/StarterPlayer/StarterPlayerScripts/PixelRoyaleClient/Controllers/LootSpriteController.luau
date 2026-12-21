@@ -56,6 +56,8 @@ function LootSpriteController:Init(registry)
 	self.Constants = require(pr:WaitForChild("Constants", 10))
 	self.SpriteForge = require(sprites:WaitForChild("SpriteForge", 10))
 	self.SpriteRenderer = require(sprites:WaitForChild("SpriteRenderer", 10))
+	self.SettingsState = require(pr:WaitForChild("SettingsState", 10))
+	self.Rate = 1 -- PixelArt setting (SpriteRate), kept current by Start: 0 = bob and glow pulse stand still
 	self.Drops = {}
 end
 
@@ -70,19 +72,29 @@ function LootSpriteController:Start()
 	CollectionService:GetInstanceRemovedSignal(tag):Connect(function(inst)
 		self:_removeDrop(inst)
 	end)
+	self.SettingsState.Observe("PixelArt", function()
+		self.Rate = self.SettingsState.SpriteRate()
+	end)
 	RunService.RenderStepped:Connect(function()
 		self:_bob()
 	end)
 end
 
 function LootSpriteController:_bob()
-	local t = os.clock()
+	local still = self.Rate == 0
+	local t = os.clock() * self.Rate -- Rate 0: the drop stops at its bob height and the glow stops pulsing
 	for _, rec in pairs(self.Drops) do
+		if still and rec.still then
+			continue -- placed once, nothing to do any more
+		end
+		rec.still = still
 		local y = ICON_Y + math.sin(t * BOB_SPEED + rec.phase) * BOB_AMP
 		rec.gui.StudsOffsetWorldSpace = Vector3.new(0, y, 0)
 		if rec.count then
 			rec.count.StudsOffsetWorldSpace = Vector3.new(COUNT_OFFSET.X, y + COUNT_OFFSET.Y, 0)
 		end
+		-- Glow pulse: soft, 0.35 .. 0.65 transparency.
+		rec.glow.Transparency = 0.5 + 0.15 * math.sin(t * 2 + rec.phase)
 	end
 end
 
@@ -190,6 +202,7 @@ function LootSpriteController:_addDrop(part)
 	self.Drops[part] = {
 		trove = trove,
 		gui = gui,
+		glow = glow,
 		count = countGui,
 		phase = math.random() * math.pi * 2,
 	}

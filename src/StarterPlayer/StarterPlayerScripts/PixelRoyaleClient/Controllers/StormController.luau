@@ -63,6 +63,11 @@ function StormController:Init(registry)
 	self.GroundY = nil
 	self.SpawnDebt = 0
 	self.NextBoltAt = 0
+	self.SettingsState = require(shared.SettingsState)
+	self.AudioCue = require(shared.AudioCue)
+	self.Rate = 1 -- PixelArt setting (SpriteRate), kept current by Start
+	self.AppliedRate = 1
+	self.ReducedFlashing = false -- kept current by Start
 end
 
 -- Builds every wall part once; afterwards the wall is shown and hidden by parenting its folder.
@@ -203,6 +208,9 @@ function StormController:_drawWall(center: Vector3, radius: number, now: number,
 	if self.WallFolder.Parent ~= self.FX then
 		self.WallFolder.Parent = self.FX
 	end
+	if self.AppliedRate ~= self.Rate then
+		self:_applyRate()
+	end
 	local gy = self:_groundY(center)
 	local focus = self:_focus(gy) or center
 	local n = self.Segments
@@ -237,7 +245,7 @@ function StormController:_drawWall(center: Vector3, radius: number, now: number,
 		local outward = Vector3.new(cs, 0, sn)
 		local base = Vector3.new(center.X + radius * cs, gy, center.Z + radius * sn)
 		local rot = CFrame.fromMatrix(Vector3.zero, tangent, Vector3.yAxis)
-		local flameTop = math.floor(midTop + (H - midTop) * (0.35 + 0.65 * flameStep(k, now)) + 0.5)
+		local flameTop = math.floor(midTop + (H - midTop) * (0.35 + 0.65 * flameStep(k, now * self.Rate)) + 0.5)
 		if resize then
 			s.line.Size = Vector3.new(segLen, 0.5, 0.55)
 			s.low.Size = Vector3.new(segLen, lowTop, BAND_THICKNESS)
@@ -264,7 +272,7 @@ function StormController:_drawWall(center: Vector3, radius: number, now: number,
 			put(s["haze" .. h], rot + base + outward * (band[1] + band[2] / 2) + Vector3.new(0, 0.06 + 0.02 * h, 0))
 		end
 		-- glow wave running round the ring (stepped so it reads as pixels, not a gradient)
-		local wave = math.floor((0.5 + 0.5 * math.sin(k * 0.45 - now * 4)) * 3 + 0.5) / 3
+		local wave = math.floor((0.5 + 0.5 * math.sin(k * 0.45 - now * 4 * self.Rate)) * 3 + 0.5) / 3
 		s.low.Transparency = 0.32 - 0.22 * wave
 		s.mid.Transparency = 0.55 - 0.15 * wave
 	end
@@ -274,11 +282,20 @@ function StormController:_drawWall(center: Vector3, radius: number, now: number,
 	self:_updateBolt(center, radius, gy, k0, dTheta, n, now)
 end
 
--- Storm pixels rising off the visible stretch of wall.
+-- PixelArt setting: Medium keeps the second haze layer, Low keeps only the first. The wall itself is unchanged.
+function StormController:_applyRate()
+	self.AppliedRate = self.Rate
+	for _, s in self.Segs do
+		s.haze2.Transparency = if self.Rate >= 0.5 then HAZE[2][3] else 1
+		s.haze3.Transparency = if self.Rate >= 1 then HAZE[3][3] else 1
+	end
+end
+
+-- Storm pixels rising off the visible stretch of wall. Particles setting scales the rate (0 = none).
 function StormController:_updatePixels(center, radius, gy, k0, dTheta, n, dt)
 	local P = self.Pal
 	local rng = self.Rng
-	self.SpawnDebt = math.min(self.SpawnDebt + dt * PIXEL_RATE, 6)
+	self.SpawnDebt = math.min(self.SpawnDebt + dt * PIXEL_RATE * self.SettingsState.ParticleScale(), 6)
 	while self.SpawnDebt >= 1 do
 		self.SpawnDebt -= 1
 		for _, px in self.Pixels do
@@ -338,11 +355,20 @@ function StormController:_updateBolt(center, radius, gy, k0, dTheta, n, now)
 			prev = nextP
 		end
 		bolt.t0 = now
+		self.AudioCue.Play("Thunder", base) -- one thunder per bolt, at the bolt
 	end
 	local age = now - bolt.t0
-	local on = (age >= 0 and age < 0.05) or (age >= 0.085 and age < 0.135)
+	local on, dim
+	if self.ReducedFlashing then
+		-- No flicker: one steady, dim bolt for half a second.
+		on = age >= 0 and age < 0.5
+		dim = 0.7
+	else
+		on = (age >= 0 and age < 0.05) or (age >= 0.085 and age < 0.135)
+		dim = 0
+	end
 	for _, p in bolt.parts do
-		p.Transparency = on and 0 or 1
+		p.Transparency = if on then dim else 1
 	end
 end
 
@@ -411,6 +437,12 @@ function StormController:_buildOverlay(playerGui: Instance): Frame
 end
 
 function StormController:Start()
+	self.SettingsState.Observe("PixelArt", function()
+		self.Rate = self.SettingsState.SpriteRate()
+	end)
+	self.SettingsState.Observe("ReducedFlashing", function(v)
+		self.ReducedFlashing = v == true
+	end)
 	local fx = workspace:FindFirstChild(FX_FOLDER_NAME)
 	if not fx then
 		fx = Instance.new("Folder")
