@@ -24,7 +24,8 @@ The map, loot, remotes and UI are created by the scripts when the game runs, so 
 All 10 phases are built and tested in Studio. Not yet tested: real phones and controllers, matches with several players, real
 purchases and real saving. The test results are at the end of `ROADMAP.md`.
 
-Turn on **Allow Mesh / Image APIs** (Experience Settings > Security) before release: without it sprites are drawn the slow way.
+**Mesh / Image APIs** is on for the Roblox game since 2026-12-22. Keep it on: without it sprites are drawn the slow way. It is in the
+Creator Dashboard under Game details > API services, or in Studio under Experience Settings > Security.
 
 ## Opening it in Roblox Studio
 

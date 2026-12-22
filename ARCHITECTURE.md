@@ -1344,8 +1344,8 @@ Also: the lobby tab BATTLE PASS needs at least 6 px of air left and right (short
 detail panel shows VIEW IN SHOP and FAVORITE completely without scrolling at 1736x764 (smaller description text).
 
 ## 58. Phase 7 as built (deviations and additions)
-- Place: since 2026-12-15 the game is the Roblox place "pixel royale". EditableImage is refused there until the owner turns on Allow Mesh / Image
-  APIs. SpriteRenderer then notes the first refusal, prints one clear line, stops trying and draws Frame mosaics (slow: about 15,600 frames on the shop).
+- Place: since 2026-12-15 the game is the Roblox place "pixel royale". EditableImage was refused there until the owner turned on Mesh / Image
+  APIs on 2026-12-22 (Creator Dashboard, Game details > API services). While it is off, SpriteRenderer notes the first refusal, prints one clear line, stops trying and draws Frame mosaics (slow: about 15,600 frames on the shop).
 - Text measuring in ShopScreen and LobbyScreen uses Enum.Font.Arcade (TextService refuses a FontFace) and, on phone, the real drawn size
   (TextSize x UIScale). A one-em estimate was used before and was wrong by about 40 %.
 - Price icons in the shop are still pictures; only the currency chips, pack, gift and VIP art animate.
@@ -1819,7 +1819,10 @@ T10.5 teleport, speed, hover, sink, wall crossing and long reach refused and log
 ## 86. Phase 10 as built (deviations and additions)
 **Measured** (Studio on one PC, Image API off, average ms per frame, before → after): lobby 9.0 → 6.2; match standing still 22.6-24.4 → 6.1; 300 walls 30.5 → 9.3;
 stand-in characters on screen: 4 = 6.3, 8 = 9.0-9.4, 14 = 16.5-22.7, 23 = 24.9 (before: 335-345). Runs differ by a few ms. The 16.7 ms target is not met from about 14 characters on
-screen while the Image API is off. Image mode has not been seen in Play.
+screen while the Image API is off.
+**Image API on** (since 2026-12-22, same PC but busier, no stand-ins = 7.8-10.0): 4 = 10.6, 8 = 13.3, 14 = 10.7-10.9, 23 = 9.5-13.4, and 18.9 in the first seconds with 23 while
+their images were made. 23 different skins use 540 to 600 images, about the limit of 600; most of them are unused at any moment. Lobby and one match looked at in Play; other screens,
+the phone layout and memory over several matches have not been checked in this mode.
 
 **SpriteRenderer (mosaic)**
 - No templates. A handle keeps every frame it has shown under its own root and only switches `Visible`: moving a frame in or out of the tree costs about 1.7 ms, `Visible` almost nothing.

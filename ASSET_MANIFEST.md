@@ -46,8 +46,8 @@ Conventions used throughout:
    Placeholders swap in this one place. Sprite code reads `AssetIds[fileName]`; a missing or `0` entry falls back to
    the procedural EditableImage path (ARCHITECTURE section 5).
 7. **EditableImage requirement**: the procedural path uses `AssetService:CreateEditableImage`, which requires the
-   experience setting **"Allow Mesh / Image APIs"** to be enabled for the published game. Enable it before publish
-   or the fallback mosaic path runs for every player.
+   experience setting **"Allow Mesh / Image APIs"** to be enabled for the game. It is on since 2026-12-22;
+   if it is turned off, the slow fallback mosaic path runs for every player.
 8. **Verification after upload**: open each sheet in Studio with `ImageRectOffset` set to its last frame, confirm
    no bleed from neighbouring frames, and record the id in `AssetIds`. Mark the Asset ID column in this file.
 

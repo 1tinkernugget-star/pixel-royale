@@ -291,7 +291,7 @@ Needs the owner before launch:
 
 | Step | Why |
 |---|---|
-| Turn on Allow Mesh / Image APIs (Creator Dashboard, Configure, Settings) | The pixel art is drawn with EditableImage, which Roblox blocks in every published place by default. Without it the art falls back to thousands of frames (39 fps on the shop screen on a PC). |
+| Turn on Allow Mesh / Image APIs (Creator Dashboard, Game details, API services). **Done 2026-12-22** | The pixel art is drawn with EditableImage, which Roblox blocks in every published place by default. Without it the art falls back to thousands of frames (39 fps on the shop screen on a PC). |
 | Create 4 gem products and the VIP pass, put the ids into `ShopConfig` | All ids are 0 now (ASSET_MANIFEST section 6.4c). |
 
 Not testable yet: real Robux purchases, real DataStore saving (Studio API access is off), analytics on live servers, real phones and gamepads, two or more players.
@@ -325,7 +325,7 @@ Needs the owner before launch:
 | Step | Why |
 |---|---|
 | Upload the 16 store pictures (approve the picture folder in MCP Permissions, or add them on the Creator Dashboard) | The items show the default Roblox picture. |
-| Turn on Allow Mesh / Image APIs | See Phase 7. |
+| Turn on Allow Mesh / Image APIs. **Done 2026-12-22** | See Phase 7. |
 
 ---
 
@@ -361,7 +361,7 @@ Needs the owner before launch:
 
 ## Phase 10 — Optimisation, security, polish
 
-**Status: Built and tested in Studio.** T10.1 is met up to about 8 characters on screen, not with 14 or more, while the Image API is off. Not tested on real phones, with a controller or with a second player. Results at the end of this file.
+**Status: Built and tested in Studio.** T10.1 is met on one PC with 23 stand-in characters on screen since the Image API was turned on (2026-12-22). Not tested on real phones, with a controller or with a second player. Results at the end of this file.
 
 | Field | Detail |
 |---|---|
@@ -405,11 +405,12 @@ Key risks:
 
 ---
 
-## Phase 10 results (2026-12-22, one PC in Studio, Image API off)
+## Phase 10 results (2026-12-22, one PC in Studio, Image API off unless noted)
 
 | Test | Result |
 |---|---|
-| T10.1 frame time | Idle match 6.1 ms (was 22.6-24.4), lobby 6.2 ms (was 9.0), 300 walls 9.3 ms (was 30.5). Stand-in characters on screen: 4 = 6.3 ms, 8 = 9.0-9.4 ms, 14 = 16.5-22.7 ms, 23 = 24.9 ms (was 335-345). **The 16.7 ms target is not met from about 14 on screen at once** while the Image API is off. Not measured on a real phone |
+| T10.1 frame time, Image API on | Met on this PC. Stand-in characters on screen: 4 = 10.6 ms, 8 = 13.3 ms, 14 = 10.7-10.9 ms, 23 = 9.5-13.4 ms. The first seconds with 23 averaged 18.9 ms while their images were made. The PC was busier than in the run below (no stand-ins: 7.8-10.0 ms), so small differences mean nothing. Not measured on a real phone |
+| T10.1 frame time, Image API off | Idle match 6.1 ms (was 22.6-24.4), lobby 6.2 ms (was 9.0), 300 walls 9.3 ms (was 30.5). Stand-in characters on screen: 4 = 6.3 ms, 8 = 9.0-9.4 ms, 14 = 16.5-22.7 ms, 23 = 24.9 ms (was 335-345). **The 16.7 ms target is not met from about 14 on screen at once** in this mode. Not measured on a real phone |
 | T10.2 parts | Met: about 875 parts on the server |
 | T10.3 memory | Met. First run, 14 matches in 14 minutes: server Lua 15.1-15.6 MB, instances unchanged. Second run, 14 matches while moving about, after the limit of 64 spare sprites: client Lua 16-22 MB without a trend, client world instances 4,168 rising to 7,464, 7,491 and 7,494 in the last three matches |
 | T10.4 junk requests | Met for 29 of the 30 request remotes: 1,334 malformed and 2,700 rapid requests as a non-owner, no error, no slow call, balances and profile unchanged. The only change was the held-item label in the lobby (Pickaxe). `RequestRobuxPrompt` was left out of this run |
@@ -422,5 +423,9 @@ walls at about 300 ms round-trip lag with jitter and packet loss (0 flags, 0 cor
 Looked at on the simulated phone: match screen, storm pointer, results screen, locker, shop and battle pass. On the desktop: locker, emotes,
 chest and shield effects, victory screen and weapons in all directions. The death shrink was checked by its measured sizes.
 
-Not tested: real phones, tablets and controllers, two or more players, saving with real DataStores, real Robux purchases, image mode in
-Play, and the Rojo project file.
+With the Image API on, the lobby and one match were looked at: characters, held items, trees, loot, name tags and the storm draw correctly,
+no character was missing in three captures of the crowd, and there were no new errors.
+
+Not tested: real phones, tablets and controllers, two or more players, saving with real DataStores, real Robux purchases, and the Rojo
+project file. With the Image API on, also not tested yet: locker, shop, battle pass and results screens, the phone layout, and memory over
+several matches.
