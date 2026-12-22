@@ -102,8 +102,7 @@ local function safeBuild(fn, ...)
 end
 
 local function fitScale(set, maxW, maxH)
-	local k = math.floor(math.min(maxW / set.width, maxH / set.height))
-	return math.max(1, k)
+	return UIKit.FitPixels(set.width, set.height, maxW, maxH)
 end
 
 local function idleAnim(set)

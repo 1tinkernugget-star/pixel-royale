@@ -55,7 +55,7 @@ Acceptance tests (Studio playtest, one player):
 | ID | Test | Pass when |
 |---|---|---|
 | T1.1 | Bootstrap | Output shows `[PixelRoyale] server ready` and `[PixelRoyale] client ready`; no errors. |
-| T1.2 | Movement | W moves the hero screen-up, S down, A left, D right. `Humanoid.WalkSpeed` is 22. |
+| T1.2 | Movement | W moves the hero screen-up, S down, A left, D right. `Humanoid.WalkSpeed` is 16. |
 | T1.3 | Jump disabled | Space does nothing (`JumpPower` 0). |
 | T1.4 | Camera | Pitch is -78°, FOV 28, view height 75 studs at start. |
 | T1.5 | Zoom | Mouse wheel changes view height in steps of 10 and clamps at 50 and 110. |
@@ -361,7 +361,7 @@ Needs the owner before launch:
 
 ## Phase 10 — Optimisation, security, polish
 
-**Status: Not started.**
+**Status: Built and tested in Studio.** T10.1 is met up to about 8 characters on screen, not with 14 or more, while the Image API is off. Not tested on real phones, with a controller or with a second player. Results at the end of this file.
 
 | Field | Detail |
 |---|---|
@@ -402,3 +402,25 @@ Key risks:
 - [ ] Purchases pass C1 and C2 before release.
 - [ ] Random rewards show odds (C4) and are never sold for Robux or Gems (C3).
 - [ ] Cosmetics pass the no-advantage test (C5).
+
+---
+
+## Phase 10 results (2026-12-22, one PC in Studio, Image API off)
+
+| Test | Result |
+|---|---|
+| T10.1 frame time | Idle match 6.1 ms (was 22.6-24.4), lobby 6.2 ms (was 9.0), 300 walls 9.3 ms (was 30.5). Stand-in characters on screen: 4 = 6.3 ms, 8 = 9.0-9.4 ms, 14 = 16.5-22.7 ms, 23 = 24.9 ms (was 335-345). **The 16.7 ms target is not met from about 14 on screen at once** while the Image API is off. Not measured on a real phone |
+| T10.2 parts | Met: about 875 parts on the server |
+| T10.3 memory | Met. First run, 14 matches in 14 minutes: server Lua 15.1-15.6 MB, instances unchanged. Second run, 14 matches while moving about, after the limit of 64 spare sprites: client Lua 16-22 MB without a trend, client world instances 4,168 rising to 7,464, 7,491 and 7,494 in the last three matches |
+| T10.4 junk requests | Met for 29 of the 30 request remotes: 1,334 malformed and 2,700 rapid requests as a non-owner, no error, no slow call, balances and profile unchanged. The only change was the held-item label in the lobby (Pickaxe). `RequestRobuxPrompt` was left out of this run |
+| T10.5 impossible distance | Met: far pickups and builds are refused and logged |
+| T10.6 asset manifest | Met: every row has a status; what is not shipped is in ASSET_MANIFEST section 8.1 |
+
+Also passed: melee and pistol through a wall (0 damage, with controls that hit), and honest running, sliding and rounding of
+walls at about 300 ms round-trip lag with jitter and packet loss (0 flags, 0 corrections).
+
+Looked at on the simulated phone: match screen, storm pointer, results screen, locker, shop and battle pass. On the desktop: locker, emotes,
+chest and shield effects, victory screen and weapons in all directions. The death shrink was checked by its measured sizes.
+
+Not tested: real phones, tablets and controllers, two or more players, saving with real DataStores, real Robux purchases, image mode in
+Play, and the Rojo project file.

@@ -195,7 +195,7 @@ local function mountIcon(parent: GuiObject, key: string, px: number, letter: str
 	if set == nil then
 		return letterSquare(parent, px, letter, color)
 	end
-	local k = math.max(1, math.floor(px / math.max(set.width, set.height)))
+	local k = UIKit.FitPixels(set.width, set.height, px, px)
 	local box = UIKit.Frame({
 		Name = 'Icon', Size = UDim2.fromOffset(set.width * k, set.height * k), AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5), Transparency = 1, ZIndex = parent.ZIndex + 1, Parent = parent,

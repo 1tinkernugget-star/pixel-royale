@@ -1,7 +1,7 @@
 -- MovementService (server, Priority 85): RequestMoveState(state) from the client MovementController puts the
 -- player's sprint / slide state on their character as the MoveState attribute ("Sprint" | "Slide"; nil = walking),
 -- so every client draws the run and slide poses. The speed itself is simulated by the owning client like all
--- character movement (there is no server movement check in this game yet).
+-- character movement. AntiCheatService checks the resulting positions (speed, height, walls) on the server.
 local Players = game:GetService('Players')
 local ReplicatedStorage = game:GetService('ReplicatedStorage')
 

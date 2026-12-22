@@ -11,6 +11,7 @@ A top-down pixel-art battle royale for Roblox: loot, build walls, outlast the st
 | `src/StarterPlayer` | Client code: controllers and UI, plus the custom character |
 | `src/ReplicatedFirst` | Loading screen |
 | `src/Lighting` | Sky and lighting effects |
+| `tests` | Scripts for speed, junk-request and movement tests, run by hand in Studio |
 | `product-icons` | Pictures for the shop items |
 | `ARCHITECTURE.md` | How everything fits together |
 | `ROADMAP.md` | The 10 build phases and their tests |
@@ -20,7 +21,10 @@ The map, loot, remotes and UI are created by the scripts when the game runs, so 
 
 ## Status
 
-Phases 1 to 9 are built. Next: phase 10 (optimisation, security, polish).
+All 10 phases are built and tested in Studio. Not yet tested: real phones and controllers, matches with several players, real
+purchases and real saving. The test results are at the end of `ROADMAP.md`.
+
+Turn on **Allow Mesh / Image APIs** (Experience Settings > Security) before release: without it sprites are drawn the slow way.
 
 ## Opening it in Roblox Studio
 

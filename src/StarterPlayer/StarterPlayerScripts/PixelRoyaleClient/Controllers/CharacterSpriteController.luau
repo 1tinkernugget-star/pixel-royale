@@ -1,6 +1,8 @@
 -- CharacterSpriteController (Priority 40)
 -- Renders every character as a pixel-sprite BillboardGui with a name label, bars for
 -- other players, a client-only drop shadow, walk/idle animation and flip.
+-- One shared Heartbeat (_stepAll) drives every character through rec.step. A character
+-- out of view is hidden and does no drawing work; its movement state is still tracked.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -23,6 +25,17 @@ local NAME_GAP_PX = 3 -- screen pixels between the top edge of the sprite and th
 local NAME_W_PX = 220
 local NAME_H_PX = 24
 local NAME_TEXT_PX = 18
+local CULL_MARGIN = 14 -- studs outside the view rectangle that still count as in view
+-- Studio crowd hook (stand-in characters for load tests)
+local CROWD_MAX = 200
+local BOARD_DEPTH = 0.05 -- thickness of the invisible part a character sprite is drawn on (studs)
+local CANVAS_PX = 4 -- canvas pixels per sprite pixel on that board
+local REACH_PX = 32 -- free sprite pixels round the sprite on its board: a SurfaceGui is cut off at the edge of its part (the longest blaster reaches 27)
+local HELD_STEP_DEG = 3 -- your own held item turns in steps of this many degrees
+local HELD_STEP_OTHERS = 6 -- the same for everyone else (6 degrees move a blaster's tip by about one sprite pixel)
+local CROWD_MIN_R, CROWD_MAX_R = 10, 60   -- circle radius, studs
+local CROWD_WALK, CROWD_SPRINT = 5, 12    -- speeds, studs per second
+local CROWD_AIM_SPEED = 20                -- degrees per second
 
 function CharacterSpriteController:Init(registry)
 	self.Registry = registry
@@ -37,6 +50,9 @@ function CharacterSpriteController:Init(registry)
 	self.SettingsState = require(pr:WaitForChild("SettingsState", 10))
 	self.Palettes = require(sprites:WaitForChild("Palettes", 10))
 	self.PixelFx = require(script.Parent.Parent:WaitForChild("UI", 10):WaitForChild("PixelFx", 10))
+	-- ViewCull is optional here: without it every character counts as in view.
+	local viewCullModule = script.Parent.Parent:FindFirstChild("ViewCull")
+	self.ViewCull = if viewCullModule then require(viewCullModule) else nil
 	-- Skin particles and dust colours (SkinArt.Fx); optional, the base look works without them.
 	local artModule = sprites:FindFirstChild("SkinArt")
 	if artModule then
@@ -47,12 +63,21 @@ function CharacterSpriteController:Init(registry)
 	end
 	local gameConfig = require(pr:WaitForChild("Config", 10):WaitForChild("GameConfig", 10))
 	self.PixelSize = gameConfig.PixelSize or 0.2
+	local mapConfig = require(pr:WaitForChild("Config", 10):WaitForChild("MapConfig", 10))
+	self.GroundY = mapConfig.GroundY or 0
 	self.Players = {}
+	self.Records = {}      -- every live character record, stepped by _stepAll
+	self.CullReady = false -- true once the view rectangle exists; before that everyone counts as in view
+	self.CrowdList = {}    -- Studio crowd stand-ins
+	self.CrowdConn = nil
 end
 
 function CharacterSpriteController:Start()
 	RunService.RenderStepped:Connect(function()
 		self:_updateNameTags()
+	end)
+	RunService.Heartbeat:Connect(function(dt)
+		self:_stepAll(dt)
 	end)
 	for _, player in ipairs(Players:GetPlayers()) do
 		self:_trackPlayer(player)
@@ -63,6 +88,71 @@ function CharacterSpriteController:Start()
 	Players.PlayerRemoving:Connect(function(player)
 		self:_untrackPlayer(player)
 	end)
+	task.spawn(function()
+		self:_bindDev()
+	end)
+end
+
+-- One Heartbeat for all characters. A character that errors is warned about once and keeps going next frame.
+function CharacterSpriteController:_stepAll(dt)
+	local now = os.clock()
+	self.CullReady = self:_cullReady()
+	local records = self.Records
+	for i = #records, 1, -1 do
+		local rec = records[i]
+		local ok, err = pcall(rec.step, dt, now)
+		if not ok and not rec.warned then
+			rec.warned = true
+			warn("[CharacterSpriteController] character update failed: " .. tostring(err))
+		end
+	end
+end
+
+-- Workspace.PR_Sprites holds every client-only sprite part (walls, loot and props use it too).
+function CharacterSpriteController:_boardFolder()
+	local folder = workspace:FindFirstChild("PR_Sprites")
+	if folder == nil then
+		folder = Instance.new("Folder")
+		folder.Name = "PR_Sprites"
+		folder.Parent = workspace
+	end
+	return folder
+end
+
+function CharacterSpriteController:_addRecord(rec)
+	local list = self.Records
+	rec.index = #list + 1
+	list[rec.index] = rec
+end
+
+-- Swap-remove, so the loop stays O(1) per character.
+function CharacterSpriteController:_removeRecord(rec)
+	local list = self.Records
+	local i = rec.index
+	if i == nil or list[i] ~= rec then
+		return
+	end
+	local last = list[#list]
+	list[i] = last
+	last.index = i
+	list[#list] = nil
+	rec.index = nil
+end
+
+-- True when the camera's view rectangle exists (ViewCull has computed it).
+function CharacterSpriteController:_cullReady()
+	if self.ViewCull == nil then
+		return false
+	end
+	local ok, minX = pcall(self.ViewCull.GetRect)
+	return ok and minX ~= nil
+end
+
+function CharacterSpriteController:_inView(pos)
+	if not self.CullReady then
+		return true
+	end
+	return self.ViewCull.InView(pos, CULL_MARGIN) ~= false
 end
 
 function CharacterSpriteController:_trackPlayer(player)
@@ -70,7 +160,7 @@ function CharacterSpriteController:_trackPlayer(player)
 		return
 	end
 	local trove = self.Trove.new()
-	local st = { trove = trove, charTrove = nil, rec = nil }
+	local st = { trove = trove, charTrove = nil, rec = nil, character = nil }
 	self.Players[player] = st
 	trove:Add(player.CharacterAdded:Connect(function(character)
 		self:_onCharacter(player, character)
@@ -96,9 +186,36 @@ function CharacterSpriteController:_untrackPlayer(player)
 	self.Players[player] = nil
 end
 
+-- A stand-in (Studio crowd) is a Configuration with a cloned body; it is tracked like a player.
+function CharacterSpriteController:_trackStandIn(cfg, clone, standIn)
+	local trove = self.Trove.new()
+	local st = { trove = trove, charTrove = nil, rec = nil, character = nil, standIn = standIn }
+	self.Players[cfg] = st
+	trove:Add(cfg)
+	trove:Add(clone)
+	trove:Add(cfg:GetAttributeChangedSignal(self.Constants.PlayerAttr.SkinId):Connect(function()
+		self:_reskin(cfg)
+	end))
+	self:_onCharacter(cfg, clone)
+end
+
+function CharacterSpriteController:_untrackStandIn(cfg)
+	local st = self.Players[cfg]
+	if not st then
+		return
+	end
+	self:_clearCharacter(cfg)
+	st.trove:Clean()
+	self.Players[cfg] = nil
+end
+
 function CharacterSpriteController:_clearCharacter(player)
 	local st = self.Players[player]
-	if st and st.charTrove then
+	if not st then
+		return
+	end
+	st.character = nil
+	if st.charTrove then
 		local old = st.charTrove
 		if st.rec and st.rec.emote then
 			local handle = st.rec.emote
@@ -140,6 +257,7 @@ function CharacterSpriteController:_onCharacter(player, character)
 		return
 	end
 	self:_clearCharacter(player)
+	st.character = character
 	local ctrove = self.Trove.new()
 	st.charTrove = ctrove
 	task.spawn(function()
@@ -379,7 +497,19 @@ local function makeBar(parent, yStuds, heightStuds, total, color)
 end
 
 local function setFill(fill, ratio)
-	fill.Size = UDim2.fromScale(math.clamp(ratio, 0, 1), 1)
+	local r = math.clamp(ratio, 0, 1)
+	if fill.Size.X.Scale ~= r then
+		fill.Size = UDim2.fromScale(r, 1)
+	end
+end
+
+-- Pauses or resumes a SpriteAnimator (SetPaused when the animator has it).
+local function setPaused(animator, on)
+	if type(animator.SetPaused) == "function" then
+		animator:SetPaused(on)
+	else
+		animator.playing = not on
+	end
 end
 
 function CharacterSpriteController:_buildCharacter(player, character, hrp, humanoid, ctrove, st)
@@ -395,17 +525,54 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	local total = spriteH + top
 	local width = set.width * ps
 
-	-- BillboardGui Size scale is in studs. Offset so the sprite's bottom edge sits on the ground.
-	local billboard = Instance.new("BillboardGui")
+	-- The sprite is drawn on a board: an invisible part that faces the camera (its rotation is fixed in this game) with a
+	-- SurfaceGui of a fixed canvas size. A BillboardGui changes its pixel size whenever its distance to the camera changes,
+	-- and each change lays out every pixel rectangle of every animation frame again. The sprite's bottom edge sits on the
+	-- ground.
+	local boardOffset = Vector3.new(0, total / 2 - HRP_CENTRE_HEIGHT, 0)
+	local reach = REACH_PX * ps
+	local boardSize = Vector3.new(width + 2 * reach, total + 2 * reach, BOARD_DEPTH)
+	local board = Instance.new("Part")
+	board.Name = "PR_CharacterBoard"
+	board.Anchored = true
+	board.CanCollide = false
+	board.CanQuery = false
+	board.CanTouch = false
+	board.CastShadow = false
+	board.Transparency = 1
+	board.Size = boardSize
+	board.CFrame = CFrame.new(hrp.Position + boardOffset) * workspace.CurrentCamera.CFrame.Rotation
+	board.Parent = self:_boardFolder()
+	ctrove:Add(board)
+	local billboard = Instance.new("SurfaceGui")
 	billboard.Name = "PR_CharacterSprite"
-	billboard.Adornee = hrp
-	billboard.Size = UDim2.fromScale(width, total)
-	billboard.StudsOffsetWorldSpace = Vector3.new(0, total / 2 - HRP_CENTRE_HEIGHT, 0)
+	billboard.Face = Enum.NormalId.Back -- the camera looks along -Z, so the part's +Z side faces it
+	billboard.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	local canvasW, canvasH = math.round(width / ps * CANVAS_PX), math.round(total / ps * CANVAS_PX)
+	billboard.CanvasSize = Vector2.new(canvasW + 2 * REACH_PX * CANVAS_PX, canvasH + 2 * REACH_PX * CANVAS_PX)
+	billboard.ClipsDescendants = false
 	billboard.LightInfluence = 0
 	billboard.AlwaysOnTop = false
 	billboard.MaxDistance = 300
-	billboard.Parent = hrp
-	ctrove:Add(billboard)
+	billboard.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	billboard.Adornee = board
+	billboard.Parent = board
+	-- The sprite's own area. Weapons, wings and emote particles may reach REACH_PX past it.
+	local canvas = Instance.new("Frame")
+	canvas.Name = "Canvas"
+	canvas.BackgroundTransparency = 1
+	canvas.BorderSizePixel = 0
+	canvas.Position = UDim2.fromOffset(REACH_PX * CANVAS_PX, REACH_PX * CANVAS_PX)
+	canvas.Size = UDim2.fromOffset(canvasW, canvasH)
+	canvas.Parent = billboard
+	local function setBillboard(on)
+		if billboard.Enabled ~= on then
+			billboard.Enabled = on
+		end
+	end
+	local function placeBoard()
+		board.CFrame = CFrame.new(hrp.Position + boardOffset) * workspace.CurrentCamera.CFrame.Rotation
+	end
 
 	local spriteFrame = Instance.new("Frame")
 	spriteFrame.Name = "Sprite"
@@ -414,12 +581,12 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	spriteFrame.BorderSizePixel = 0
 	spriteFrame.Position = UDim2.fromScale(0, top / total)
 	spriteFrame.Size = UDim2.fromScale(1, spriteH / total)
-	spriteFrame.Parent = billboard
+	spriteFrame.Parent = canvas
 
 	-- Name tag: a TextLabel in the PR_NameTags ScreenGui, placed every frame by projecting the top edge of this sprite
 	-- into the viewport (see _updateNameTags). A world-space BillboardGui offset does not work here: the -78 degree camera
 	-- pitch squashes world height to about 21 % on screen, so the tag landed on the head.
-	local nameInfo = { label = nil, hrp = hrp, centerY = total / 2 - HRP_CENTRE_HEIGHT, halfTop = total / 2, dead = false }
+	local nameInfo = { label = nil, hrp = hrp, centerY = total / 2 - HRP_CENTRE_HEIGHT, halfTop = total / 2, dead = false, inView = false }
 	st.nameInfo = nameInfo
 	local nameGui = self:_getNameGui()
 	if nameGui then
@@ -446,8 +613,8 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 
 	local healthFill, shieldFill
 	if not isLocal then
-		healthFill = makeBar(billboard, 0.85, 0.3, total, HEALTH_COLOR)
-		shieldFill = makeBar(billboard, 1.2, 0.3, total, SHIELD_COLOR)
+		healthFill = makeBar(canvas, 0.85, 0.3, total, HEALTH_COLOR)
+		shieldFill = makeBar(canvas, 1.2, 0.3, total, SHIELD_COLOR)
 	end
 
 	-- Drop shadow: flat dark disc welded to the root, client-only.
@@ -479,7 +646,9 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	ctrove:Add(shadow)
 	ctrove:Add(stopShadowSetting)
 
-	-- Animation state.
+	-- Animation state. shown: nil = not decided yet, true = drawn, false = hidden (out of view).
+	-- visible mirrors the last step's view test. dead is set when the death tween starts.
+	local standIn = st.standIn -- stand-ins are anchored: their speed comes from the circle, not the root
 	local rec = {
 		frame = spriteFrame,
 		set = set,
@@ -487,6 +656,17 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 		anim = "idle",
 		fps = set.fps and set.fps.idle or 3,
 		flipped = false,
+		isLocal = isLocal,
+		dead = false,
+		shown = nil,
+		visible = nil,
+		heldDirty = false,
+		velocityOf = function(root)
+			if standIn then
+				return standIn.vel
+			end
+			return root.AssemblyLinearVelocity
+		end,
 	}
 
 	local function createAnimator()
@@ -495,6 +675,11 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 			rec.animator = nil
 		end
 		rec.animator = self.SpriteAnimator.new(spriteFrame, rec.set, { ambient = false }) -- characters always animate
+		if rec.shown == false then
+			-- Hidden: the step plays the right animation and flip when the character comes back into view.
+			setPaused(rec.animator, true)
+			return
+		end
 		rec.animator:SetFlipped(rec.flipped)
 		rec.animator:Play(rec.anim, rec.fps)
 	end
@@ -509,6 +694,7 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	st.rec = rec
 
 	-- Held item (weapons and melee only): a pixel icon whose grip sits at the hand.
+	local heldStep = if isLocal then HELD_STEP_DEG else HELD_STEP_OTHERS
 	local held = nil
 	local function clearHeld()
 		if held then
@@ -520,6 +706,12 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	local function refreshHeld()
 		local itemId, rarity, kind = self:_heldInfo(character)
 		rec.holdingWeapon = kind == "Weapon" or kind == "Melee"
+		if not rec.visible then
+			-- Out of view: the icon is built when the character comes back (step, via heldDirty).
+			rec.heldDirty = true
+			return
+		end
+		rec.heldDirty = false
 		if itemId == nil then
 			clearHeld()
 			return
@@ -543,7 +735,7 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 		pivot.BorderSizePixel = 0
 		pivot.AnchorPoint = Vector2.new(0.5, 0.5)
 		pivot.Size = UDim2.fromScale(2 * itemSet.width * ps / width, 2 * itemSet.height * ps / total)
-		pivot.Parent = billboard
+		pivot.Parent = canvas
 		local frame = Instance.new("Frame")
 		frame.Name = "PR_HeldItem"
 		frame.ZIndex = 2
@@ -595,7 +787,8 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 			held.pivot.Position = pos
 		end
 		-- Icon points right at aim 0; mirrored icons point left, so rotate from 180. The swing is mirrored with them.
-		local rot = useFlip and (180 - aim - swingDeg) or (swingDeg - aim)
+		-- Whole steps: every turn lays the icon out again, and an aim moves by hundredths of a degree all the time.
+		local rot = math.round((useFlip and (180 - aim - swingDeg) or (swingDeg - aim)) / heldStep) * heldStep
 		if held.rot ~= rot then
 			held.rot = rot
 			held.pivot.Rotation = rot
@@ -611,7 +804,7 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	ctrove:Add(player:GetAttributeChangedSignal(cosAttrs.PickaxeSkin or "PickaxeSkin"):Connect(refreshHeld))
 	refreshHeld()
 
-	-- Health / shield bars (other players only).
+	-- Health / shield bars (other players only). They follow signals, so they are right when the character is back in view.
 	local attrs = self.Constants.PlayerAttr
 	if not isLocal then
 		local function refreshHealth()
@@ -638,14 +831,15 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 	end
 
 	-- Walk / idle / run / slide and flip, from the root's horizontal velocity and the movement state (MoveState).
+	-- Called once per frame by _stepAll. MoveState and the slide timers are tracked every frame; everything that draws
+	-- (animation, flip, dust, ambient, held item, body offset, billboard) only runs while the character is in view.
 	local trailAt = 0
 	local lastRunFrame = 0
-	ctrove:Add(RunService.Heartbeat:Connect(function(dt)
+	local function step(dt, now)
 		if not rec.animator or not hrp.Parent then
 			return
 		end
-		local now = os.clock()
-		local v = hrp.AssemblyLinearVelocity
+		local v = rec.velocityOf(hrp)
 		local horiz = Vector3.new(v.X, 0, v.Z).Magnitude
 		-- Moving cancels an emote (horizontal speed above 2 studs/s).
 		if rec.emote and horiz > 2 then
@@ -662,6 +856,36 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 			end
 			rec.moveState = moveState
 		end
+
+		local show = isLocal or self:_inView(hrp.Position)
+		rec.visible = show
+		if not show then
+			if rec.shown ~= false then
+				rec.shown = false
+				setBillboard(false)
+				setPaused(rec.animator, true)
+				nameInfo.inView = false
+			end
+			-- The held item lifts at once when the character is back, so it does not ramp up from a stale value.
+			rec.gunUp = if moveState == "Sprint" and horiz > RUN_MIN_SPEED and rec.holdingWeapon and not rec.swingT0 then 1 else 0
+			return
+		end
+
+		placeBoard()
+		local cameBack = rec.shown ~= true
+		if cameBack then
+			rec.shown = true
+			setPaused(rec.animator, false)
+			-- A dead character's billboard stays off (the death tween owns it).
+			if not rec.dead then
+				setBillboard(true)
+			end
+			nameInfo.inView = true
+			if rec.heldDirty then
+				refreshHeld()
+			end
+		end
+
 		local sliding = moveState == "Slide"
 		local running = moveState == "Sprint" and horiz > RUN_MIN_SPEED
 		local setFps = rec.set.fps or {}
@@ -682,7 +906,8 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 			wantAnim = if horiz > 1 then "walk" else "idle"
 			fps = if horiz > 1 then walkFps else idleFps
 		end
-		if wantAnim ~= rec.anim then
+		-- Play on an anim change, and on return into view (the animator was paused while hidden).
+		if wantAnim ~= rec.anim or cameBack then
 			rec.anim = wantAnim
 			rec.fps = fps
 			rec.animator:Play(wantAnim, fps)
@@ -704,7 +929,7 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 		elseif v.X > 0.5 then
 			flip = false
 		end
-		if flip ~= rec.flipped then
+		if flip ~= rec.flipped or cameBack then
 			rec.flipped = flip
 			rec.animator:SetFlipped(flip)
 		end
@@ -783,20 +1008,26 @@ function CharacterSpriteController:_buildCharacter(player, character, hrp, human
 		local bodyOffset = rec.set.bodyOffset
 		local ox, oy = if bodyOffset then bodyOffset[1] else 0, if bodyOffset then bodyOffset[2] else 0
 		updateHeld(flip, heldAim, swingDeg, math.round(gripX) + ox, math.round(gripY) + oy)
-	end))
+	end
+	rec.step = step
+	self:_addRecord(rec)
+	ctrove:Add(function()
+		self:_removeRecord(rec)
+	end)
 
 	-- Death: quick shrink, then hide.
 	ctrove:Add(humanoid.Died:Connect(function()
 		self:StopEmote(player)
+		rec.dead = true
 		shadow.Transparency = 1
 		nameInfo.dead = true
 		if nameInfo.label then
 			nameInfo.label.Visible = false
 		end
 		local tween = TweenService:Create(
-			billboard,
+			board,
 			TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-			{ Size = UDim2.fromScale(0, 0) }
+			{ Size = Vector3.new(0.05, 0.05, BOARD_DEPTH) }
 		)
 		ctrove:Add(function()
 			tween:Cancel()
@@ -821,12 +1052,13 @@ function CharacterSpriteController:_getNameGui()
 	end
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "PR_NameTags"
-	gui.IgnoreGuiInset = true -- WorldToViewportPoint coordinates are full-viewport
+	gui.IgnoreGuiInset = true -- WorldToViewportPoint starts at the top of the screen
 	gui.ResetOnSpawn = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 0 -- name tags never draw over HUD panels (ARCHITECTURE 38)
 	pcall(function()
-		gui.ScreenInsets = Enum.ScreenInsets.None
+		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets -- not None: on a phone with a notch the tags would sit beside the players
+		gui.ClipToDeviceSafeArea = false
 	end)
 	pcall(function()
 		gui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
@@ -838,6 +1070,7 @@ end
 
 -- Places every name tag just above its sprite, in screen pixels. The sprite billboard faces the camera, so its top
 -- edge is the billboard centre plus camera up * halfTop; both points are projected with the live camera.
+-- Hidden tags cost nothing; Visible and Position are written only when they change (position in whole pixels).
 function CharacterSpriteController:_updateNameTags()
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -849,8 +1082,11 @@ function CharacterSpriteController:_updateNameTags()
 		local info = st.nameInfo
 		local label = info and info.label
 		if label then
-			if info.dead or not info.hrp.Parent then
-				label.Visible = false
+			if info.dead or not info.inView or not info.hrp.Parent then
+				if info.tagOn then
+					info.tagOn = false
+					label.Visible = false
+				end
 			else
 				local centre = info.hrp.Position + Vector3.new(0, info.centerY, 0)
 				local topPoint = cam:WorldToViewportPoint(centre + upVector * info.halfTop)
@@ -861,9 +1097,16 @@ function CharacterSpriteController:_updateNameTags()
 				local onScreen = topPoint.Z > 0 and centrePoint.Z > 0
 					and x + NAME_W_PX > 0 and x < viewport.X
 					and y + NAME_H_PX > 0 and y < viewport.Y
-				label.Visible = onScreen
+				if onScreen ~= info.tagOn then
+					info.tagOn = onScreen
+					label.Visible = onScreen
+				end
 				if onScreen then
-					label.Position = UDim2.fromOffset(x, y)
+					local px, py = math.round(x), math.round(y)
+					if px ~= info.px or py ~= info.py then
+						info.px, info.py = px, py
+						label.Position = UDim2.fromOffset(px, py)
+					end
 				end
 			end
 		end
@@ -883,8 +1126,8 @@ function CharacterSpriteController:_reskin(player)
 	end
 	if set.width ~= rec.set.width or set.height ~= rec.set.height then
 		-- Designed skins have their own canvas size: rebuild the billboard around it.
-		if player.Character then
-			self:_onCharacter(player, player.Character)
+		if st.character then
+			self:_onCharacter(player, st.character)
 		end
 		return
 	end
@@ -938,6 +1181,250 @@ function CharacterSpriteController:StopEmote(player)
 		rec.emote = nil
 		handle:Stop()
 	end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Studio only: crowd hook. PR_DevClient.Crowd(n) makes n stand-in characters (0 removes them); SpriteStats() returns
+-- the sprite cache counters.
+---------------------------------------------------------------------------------------------------
+
+function CharacterSpriteController:_bindDev()
+	if not RunService:IsStudio() then
+		return
+	end
+	local player = Players.LocalPlayer
+	local pg = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
+	if pg == nil then
+		return
+	end
+	local dev = pg:FindFirstChild("PR_DevClient")
+	if dev == nil then
+		dev = Instance.new("Folder")
+		dev.Name = "PR_DevClient"
+		dev.Parent = pg
+	end
+	local old = dev:FindFirstChild("Crowd")
+	if old then
+		old:Destroy()
+	end
+	local bf = Instance.new("BindableFunction")
+	bf.Name = "Crowd"
+	bf.OnInvoke = function(n)
+		return self:_setCrowd(n)
+	end
+	bf.Parent = dev
+	local oldStats = dev:FindFirstChild("SpriteStats")
+	if oldStats then
+		oldStats:Destroy()
+	end
+	local stats = Instance.new("BindableFunction")
+	stats.Name = "SpriteStats"
+	stats.OnInvoke = function()
+		return self.SpriteRenderer.Stats()
+	end
+	stats.Parent = dev
+end
+
+-- Sorted keys of a table (string keys), for spreading skins over the palette.
+local function sortedKeys(t)
+	local list = {}
+	for k in pairs(t or {}) do
+		table.insert(list, k)
+	end
+	table.sort(list)
+	return list
+end
+
+function CharacterSpriteController:_weaponList()
+	if self.Weapons == nil then
+		self.Weapons = {}
+		local cfg = getItemConfig()
+		if cfg and cfg.Items then
+			for id, item in pairs(cfg.Items) do
+				if item.kind == "Weapon" then
+					table.insert(self.Weapons, id)
+				end
+			end
+			table.sort(self.Weapons)
+		end
+	end
+	return self.Weapons
+end
+
+function CharacterSpriteController:_rarityList()
+	if self.Rarities == nil then
+		local cfg = getItemConfig()
+		self.Rarities = sortedKeys(cfg and cfg.RarityColors)
+		if #self.Rarities == 0 then
+			self.Rarities = { "Common", "Uncommon", "Rare", "Epic", "Legendary" }
+		end
+	end
+	return self.Rarities
+end
+
+-- Stand-in player (Configuration): character skins, blaster skins and shield values spread over the palettes.
+function CharacterSpriteController:_makeStandIn(index)
+	local template = game.StarterPlayer:FindFirstChild("StarterCharacter")
+	if not template then
+		warn("[CharacterSpriteController] crowd: no StarterCharacter to clone")
+		return nil
+	end
+	local okClone, clone = pcall(template.Clone, template)
+	if not okClone or not clone then
+		warn("[CharacterSpriteController] crowd: StarterCharacter clone failed: " .. tostring(clone))
+		return nil
+	end
+	local hrp = clone:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		clone:Destroy()
+		return nil
+	end
+	for _, d in clone:GetDescendants() do
+		if d:IsA("LuaSourceContainer") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+		end
+	end
+	local fx = workspace:FindFirstChild("PR_ClientFX")
+	if not fx then
+		fx = Instance.new("Folder")
+		fx.Name = "PR_ClientFX"
+		fx.Parent = workspace
+	end
+
+	local chars = sortedKeys(self.Palettes.Characters)
+	local blasters = sortedKeys(self.Palettes.ItemSkins and self.Palettes.ItemSkins.Blaster)
+	local cfg = Instance.new("Configuration")
+	cfg.Name = "PR_Crowd" .. index
+	local pa = self.Constants.PlayerAttr
+	local cosAttrs = self.Constants.CosmeticAttr or {}
+	if #chars > 0 then
+		cfg:SetAttribute(pa.SkinId, chars[(index - 1) % #chars + 1])
+	end
+	if #blasters > 0 then
+		cfg:SetAttribute(cosAttrs.BlasterSkin or "BlasterSkin", blasters[(index - 1) % #blasters + 1])
+	end
+	cfg:SetAttribute(pa.MaxShield, 100)
+	cfg:SetAttribute(pa.Shield, math.random(0, 100))
+
+	local radius = CROWD_MIN_R + math.random() * (CROWD_MAX_R - CROWD_MIN_R)
+	local angle = math.random() * math.pi * 2
+	local center = self:_crowdCenter()
+	local pos = Vector3.new(center.X + math.cos(angle) * radius, center.Y, center.Z + math.sin(angle) * radius)
+	clone.PrimaryPart = hrp
+	clone:PivotTo(CFrame.new(pos))
+	clone.Parent = fx
+
+	local standIn = { vel = Vector3.zero }
+	local e = {
+		cfg = cfg,
+		clone = clone,
+		char = clone,
+		standIn = standIn,
+		radius = radius,
+		angle = angle,
+		omega = 0,
+		sprint = false,
+		nextSwitch = 0,
+		nextWeapon = 0,
+		aim = math.random() * 360,
+	}
+	self:_pickWeapon(e)
+	self:_trackStandIn(cfg, clone, standIn)
+	return e
+end
+
+-- Gives a stand-in a random weapon and rarity (the character's attributes, like a real player's).
+function CharacterSpriteController:_pickWeapon(e)
+	local weapons = self:_weaponList()
+	if #weapons == 0 then
+		return
+	end
+	local rarities = self:_rarityList()
+	local attrs = self.Constants.CharAttr
+	e.char:SetAttribute(attrs.EquippedItem, weapons[math.random(1, #weapons)])
+	e.char:SetAttribute(attrs.EquippedRarity, rarities[math.random(1, #rarities)])
+end
+
+-- Where the stand-ins circle: the local character's root, or the ground origin before it exists.
+function CharacterSpriteController:_crowdCenter()
+	local char = Players.LocalPlayer and Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		return root.Position
+	end
+	return Vector3.new(0, self.GroundY + HRP_CENTRE_HEIGHT, 0)
+end
+
+-- One Heartbeat for all stand-ins: each walks its circle, sprints now and then, turns its aim and switches weapon.
+function CharacterSpriteController:_stepCrowd(dt)
+	local list = self.CrowdList
+	if #list == 0 then
+		self:_stopCrowd()
+		return
+	end
+	local now = os.clock()
+	local center = self:_crowdCenter()
+	local attrs = self.Constants.CharAttr
+	for _, e in list do
+		if e.clone.Parent ~= nil then
+			if now >= e.nextSwitch then
+				e.sprint = not e.sprint
+				e.nextSwitch = now + 1.5 + math.random() * 3.5
+				e.char:SetAttribute(attrs.MoveState or "MoveState", if e.sprint then "Sprint" else nil)
+			end
+			local speed = if e.sprint then CROWD_SPRINT else CROWD_WALK
+			e.omega = speed / e.radius
+			e.angle += e.omega * dt
+			local a = e.angle
+			local dir = Vector3.new(-math.sin(a), 0, math.cos(a))
+			local pos = Vector3.new(center.X + math.cos(a) * e.radius, center.Y, center.Z + math.sin(a) * e.radius)
+			e.standIn.vel = dir * speed
+			e.clone:PivotTo(CFrame.lookAt(pos, pos + dir))
+			e.aim = (e.aim + CROWD_AIM_SPEED * dt) % 360
+			e.char:SetAttribute(attrs.AimAngle, e.aim)
+			if now >= e.nextWeapon then
+				e.nextWeapon = now + 4 + math.random() * 4
+				self:_pickWeapon(e)
+			end
+		end
+	end
+end
+
+function CharacterSpriteController:_stopCrowd()
+	if self.CrowdConn then
+		self.CrowdConn:Disconnect()
+		self.CrowdConn = nil
+	end
+end
+
+-- Makes the crowd exactly n stand-ins (capped). Returns the number now alive.
+function CharacterSpriteController:_setCrowd(n)
+	local want = math.clamp(math.floor(tonumber(n) or 0), 0, CROWD_MAX)
+	local list = self.CrowdList
+	while #list < want do
+		local e = self:_makeStandIn(#list + 1)
+		if not e then
+			break
+		end
+		table.insert(list, e)
+	end
+	while #list > want do
+		local e = table.remove(list)
+		self:_untrackStandIn(e.cfg)
+	end
+	if #list == 0 then
+		self:_stopCrowd()
+	elseif self.CrowdConn == nil then
+		self.CrowdConn = RunService.Heartbeat:Connect(function(dt)
+			self:_stepCrowd(dt)
+		end)
+	end
+	return #list
 end
 
 return CharacterSpriteController

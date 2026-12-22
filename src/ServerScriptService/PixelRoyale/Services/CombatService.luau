@@ -1,6 +1,7 @@
 -- CombatService (server, Priority 80): RequestFire / RequestAim, hitscan weapons, bursts and melee.
 -- Contract: ARCHITECTURE.md sections 13, 15, 16. Every shot is decided here; clients only request.
 local StatBus = require(script.Parent.Parent:WaitForChild('StatBus'))
+local FxCast = require(script.Parent.Parent:WaitForChild('FxCast'))
 local Players = game:GetService('Players')
 local ReplicatedStorage = game:GetService('ReplicatedStorage')
 local CollectionService = game:GetService('CollectionService')
@@ -121,6 +122,15 @@ function CombatService:_inventory()
     return self.Registry.InventoryService
 end
 
+-- AntiCheatService.CanAct (absent service = allowed).
+function CombatService:_canAct(player: Player): boolean
+    local ac = self.Registry and self.Registry.AntiCheatService
+    if ac == nil or type(ac.CanAct) ~= 'function' then
+        return true
+    end
+    return ac:CanAct(player) ~= false
+end
+
 function CombatService:_stateFolder()
     local shared = ReplicatedStorage:FindFirstChild('PixelRoyale')
     return shared and shared:FindFirstChild('State')
@@ -161,7 +171,36 @@ function CombatService:_canFire(player: Player): boolean
     if not humanoid or humanoid.Health <= 0 then
         return false
     end
-    return character:FindFirstChild('HumanoidRootPart') ~= nil
+    local hrp = character:FindFirstChild('HumanoidRootPart')
+    if hrp == nil then
+        return false
+    end
+    -- No shot from inside a wall (only possible through a bug or a cheat).
+    return not self:_insideWall(hrp.Position)
+end
+
+-- True when a point lies inside a BuildService wall.
+function CombatService:_insideWall(pos: Vector3): boolean
+    local folder = workspace:FindFirstChild('Walls')
+    if not folder then
+        return false
+    end
+    local overlap = OverlapParams.new()
+    overlap.FilterType = Enum.RaycastFilterType.Include
+    overlap.FilterDescendantsInstances = { folder }
+    return #workspace:GetPartBoundsInBox(CFrame.new(pos), Vector3.new(0.2, 0.2, 0.2), overlap) > 0
+end
+
+-- True when a wall stands on the straight line between two points (ray against the Walls folder only).
+function CombatService:_wallBetween(from: Vector3, to: Vector3): boolean
+    local folder = workspace:FindFirstChild('Walls')
+    if not folder then
+        return false
+    end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Include
+    params.FilterDescendantsInstances = { folder }
+    return workspace:Raycast(from, to - from, params) ~= nil
 end
 
 -- Walks up from a hit part to the character Model of a player.
@@ -299,14 +338,14 @@ function CombatService:_fireWeapon(player: Player, itemId: string, def: any, rar
         table.insert(ends, roundV(endPos))
         table.insert(hits, hitFlag)
     end
-    self.Net.Unreliable('CombatFx'):FireAllClients('Shot', {
+    FxCast.Near(self.Net.Unreliable('CombatFx'), 'Shot', {
         userId = player.UserId,
         itemId = itemId,
         rarity = rarity,
         origin = roundV(origin),
         ends = ends,
         hitPlayer = hits,
-    })
+    }, origin, ends[1])
 end
 
 -- BuildService when it exists (tolerates nil: walls simply do not exist without it).
@@ -349,10 +388,10 @@ function CombatService:_hitWall(shooter: Player, part: BasePart, damage: number,
     if not ok then
         warn('[PixelRoyale] CombatService: DamageWall failed: ' .. tostring(err))
     end
-    self.Net.Unreliable('CombatFx'):FireAllClients('WallHit', {
+    FxCast.Near(self.Net.Unreliable('CombatFx'), 'WallHit', {
         pos = roundV(pos),
         material = part:GetAttribute(ATTR_MATERIAL) or 'Wood',
-    })
+    }, pos)
 end
 
 -- One pickaxe hit on a harvestable prop: ResourceHP down, material to the player, Harvest / PropBreak FX.
@@ -378,13 +417,13 @@ function CombatService:_harvest(player: Player, part: BasePart, pos: Vector3)
     end
     local fxPos = roundV(pos)
     self.Net.Event('DamageFx'):FireClient(player, 'Harvest', { pos = fxPos, resource = material, amount = added })
-    self.Net.Unreliable('CombatFx'):FireAllClients('Harvest', { part = part, pos = fxPos, resource = material })
+    FxCast.Near(self.Net.Unreliable('CombatFx'), 'Harvest', { part = part, pos = fxPos, resource = material }, pos)
 
     if hp <= 0 then
         part:SetAttribute(ATTR_DESTROYED, true)
         part.CanCollide = false
         part.CanQuery = false
-        self.Net.Unreliable('CombatFx'):FireAllClients('PropBreak', { part = part, pos = fxPos })
+        FxCast.Near(self.Net.Unreliable('CombatFx'), 'PropBreak', { part = part, pos = fxPos }, pos)
     end
 end
 
@@ -433,7 +472,7 @@ function CombatService:_melee(player: Player, def: any, rarity: string, origin: 
         if self:_isEnemy(player, other) then
             local character = other.Character
             local hrp = character and character:FindFirstChild('HumanoidRootPart')
-            if hrp then
+            if hrp and not self:_wallBetween(origin, hrp.Position) then
                 local v = Vector3.new(hrp.Position.X - origin.X, 0, hrp.Position.Z - origin.Z)
                 local d = v.Magnitude
                 if d <= def.range and d < bestDist and angleDiff(aimAngleOf(v), angle) <= def.arc / 2 then
@@ -448,7 +487,7 @@ function CombatService:_melee(player: Player, def: any, rarity: string, origin: 
     for _, model in CollectionService:GetTagged('PR_TargetDummy') do
         local hum = model:IsA('Model') and model:FindFirstChildOfClass('Humanoid')
         local hrp = model:IsA('Model') and model:FindFirstChild('HumanoidRootPart')
-        if hum and hum.Health > 0 and hrp and hrp:IsA('BasePart') then
+        if hum and hum.Health > 0 and hrp and hrp:IsA('BasePart') and not self:_wallBetween(origin, hrp.Position) then
             local v = Vector3.new(hrp.Position.X - origin.X, 0, hrp.Position.Z - origin.Z)
             local d = v.Magnitude
             if d <= def.range and d < bestDist and angleDiff(aimAngleOf(v), angle) <= def.arc / 2 then
@@ -459,11 +498,11 @@ function CombatService:_melee(player: Player, def: any, rarity: string, origin: 
             end
         end
     end
-    self.Net.Unreliable('CombatFx'):FireAllClients('Melee', {
+    FxCast.Near(self.Net.Unreliable('CombatFx'), 'Melee', {
         userId = player.UserId,
         origin = roundV(origin),
         angle = math.round(angle) % 360,
-    })
+    }, origin)
     if best then
         self:_applyHit(player, best, def.damage, rarity, origin, bestPos, 0, def.range)
     elseif bestDummy then
@@ -539,6 +578,9 @@ function CombatService:_onFire(player: any, dir: any, seq: any)
         return
     end
     if not self.FireLimiter:Check(player) then
+        return
+    end
+    if not self:_canAct(player) then
         return
     end
     if not self:_canFire(player) then

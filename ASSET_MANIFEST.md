@@ -1,8 +1,10 @@
 # PIXEL ROYALE — Original Pixel-Art Asset Manifest
 
 Scope: every original pixel-art and audio asset an artist or audio producer must deliver to replace or extend
-the procedural placeholders described in `ARCHITECTURE.md` (section 5, sprite system). Nothing here is a
-Roblox asset ID. Every row carries `TBD (fill after upload)` until the asset is uploaded.
+the procedural placeholders described in `ARCHITECTURE.md` (section 5, sprite system). **Status (Phase 10, 2026-12-21): the game runs without a single uploaded picture or sound of its own.** All art is pixel art
+made in code, and all sounds come from libraries that Roblox gives every experience. The column **Shipped as** says for every
+row what players get today: *code art* or *code motion/particles* (drawn by the game), *library sound* (section 7.0) or *not
+shipped*. Uploading original files is optional; no id was invented.
 
 Conventions used throughout:
 
@@ -52,8 +54,8 @@ Conventions used throughout:
 ### 0.5 Audio import
 
 Audio is `.ogg` (mono, 44.1 kHz, Vorbis quality 6). Loops must be seamless at the sample level. Name files
-`sfx_<name>.ogg` and `mus_<name>_loop.ogg`, and register them in the same `AssetIds` table. Audio ids are TBD
-until upload.
+`sfx_<name>.ogg` and `mus_<name>_loop.ogg`, and register them in the same `AssetIds` table. The game does not need them today
+(section 7.0).
 
 ---
 
@@ -80,16 +82,16 @@ Use only palette slots; no free-colour pixels.
 Frame size for all character sheets: **24 x 32 px**. Layout: horizontal strip, 1 row.
 File pattern: `chr_<skinkey>_<anim>_24x32_x<frames>.png`. The example row shows the `default` skin.
 
-| Animation | Frames | Sheet (cols x rows) | Sheet px | FPS | Priority | Example file | Asset ID |
+| Animation | Frames | Sheet (cols x rows) | Sheet px | FPS | Priority | Example file | Shipped as |
 |---|---|---|---|---|---|---|---|
-| idle | 4 | 4 x 1 | 96 x 32 | 4 | P0 | `chr_default_idle_24x32_x4.png` | TBD (fill after upload) |
-| walk | 6 | 6 x 1 | 144 x 32 | 10 | P0 | `chr_default_walk_24x32_x6.png` | TBD (fill after upload) |
-| harvest | 4 | 4 x 1 | 96 x 32 | 8 | P1 | `chr_default_harvest_24x32_x4.png` | TBD (fill after upload) |
-| shoot | 3 | 3 x 1 | 72 x 32 | 14 | P1 | `chr_default_shoot_24x32_x3.png` | TBD (fill after upload) |
-| build | 3 | 3 x 1 | 72 x 32 | 8 | P1 | `chr_default_build_24x32_x3.png` | TBD (fill after upload) |
-| hit | 2 | 2 x 1 | 48 x 32 | 12 | P1 | `chr_default_hit_24x32_x2.png` | TBD (fill after upload) |
-| death | 6 | 6 x 1 | 144 x 32 | 8 | P1 | `chr_default_death_24x32_x6.png` | TBD (fill after upload) |
-| victory | 8 | 8 x 1 | 192 x 32 | 6 | P1 | `chr_default_victory_24x32_x8.png` | TBD (fill after upload) |
+| idle | 4 | 4 x 1 | 96 x 32 | 4 | P0 | `chr_default_idle_24x32_x4.png` | Code art, 2 frames (4 on designed skins) |
+| walk | 6 | 6 x 1 | 144 x 32 | 10 | P0 | `chr_default_walk_24x32_x6.png` | Code art, 4 frames, plus a 6-frame run and slide poses |
+| harvest | 4 | 4 x 1 | 96 x 32 | 8 | P1 | `chr_default_harvest_24x32_x4.png` | Code motion: the held tool swings in an arc and the body lunges. No body sheet |
+| shoot | 3 | 3 x 1 | 72 x 32 | 14 | P1 | `chr_default_shoot_24x32_x3.png` | Code motion: the held blaster is raised and aimed, with a muzzle flash. No body sheet |
+| build | 3 | 3 x 1 | 72 x 32 | 8 | P1 | `chr_default_build_24x32_x3.png` | Not shipped: the wall rises instead, the body has no build pose |
+| hit | 2 | 2 x 1 | 48 x 32 | 12 | P1 | `chr_default_hit_24x32_x2.png` | Not shipped as body frames: hit particles, damage number and sound instead |
+| death | 6 | 6 x 1 | 144 x 32 | 8 | P1 | `chr_default_death_24x32_x6.png` | Code motion: the sprite shrinks away with the elimination effect. No body sheet |
+| victory | 8 | 8 x 1 | 192 x 32 | 6 | P1 | `chr_default_victory_24x32_x8.png` | Code effect: the equipped Victory FX. No body sheet |
 
 Totals per skin: 36 frames for the eight base animations. Mirrored `_flip` variants are generated in code
 (`SpriteAnimator:SetFlipped`); artists do not draw flipped frames.
@@ -99,12 +101,12 @@ the 4 and 6 frame sets above replaces those and extends them.
 
 ### 1.2 Emotes
 
-| Asset | Frame size | Frames | Sheet | FPS | Priority | File | Asset ID |
+| Asset | Frame size | Frames | Sheet | FPS | Priority | File | Shipped as |
 |---|---|---|---|---|---|---|---|
-| Emote 1 (name TBD) | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote01_24x32_x6.png` | TBD (fill after upload) |
-| Emote 2 (name TBD) | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote02_24x32_x6.png` | TBD (fill after upload) |
-| Emote 3 (name TBD) | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote03_24x32_x6.png` | TBD (fill after upload) |
-| Emote 4 (name TBD) | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote04_24x32_x6.png` | TBD (fill after upload) |
+| Emote 1 | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote01_24x32_x6.png` | Code motion: the emotes in `CosmeticConfig` (`PixelFx.PlayEmote`) |
+| Emote 2 | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote02_24x32_x6.png` | Code motion: the emotes in `CosmeticConfig` (`PixelFx.PlayEmote`) |
+| Emote 3 | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote03_24x32_x6.png` | Code motion: the emotes in `CosmeticConfig` (`PixelFx.PlayEmote`) |
+| Emote 4 | 24 x 32 | 6 | 6 x 1 (144 x 32) | 6 | P2 | `chr_default_emote04_24x32_x6.png` | Code motion: the emotes in `CosmeticConfig` (`PixelFx.PlayEmote`) |
 
 Emote sheets are drawn per skin only if the outfit changes the silhouette. Otherwise the `default` sheet is reused
 through the palette system. (proposed)
@@ -118,36 +120,36 @@ through the palette system. (proposed)
 Working names, all original. Rarity tints are applied in code as palette-slot swaps, so art is drawn in a neutral
 palette and the tint is not baked. Priority P0 for held sprite and icon of the first blaster; P1 for the rest.
 
-| # | Working name | Default rarity tint | Held sprite | Icon | Priority | Asset ID (held / icon) |
+| # | Working name | Default rarity tint | Held sprite | Icon | Priority | Shipped as |
 |---|---|---|---|---|---|---|
-| 1 | Pop Pistol | Common | 16 x 8 px, 1 frame | 24 x 24 px | P0 | TBD (fill after upload) / TBD (fill after upload) |
-| 2 | Bolt Carbine | Uncommon | 16 x 8 px, 1 frame | 24 x 24 px | P1 | TBD / TBD |
-| 3 | Sprout Scatter | Rare | 16 x 8 px, 1 frame | 24 x 24 px | P1 | TBD / TBD |
-| 4 | Quill Rifle | Epic | 16 x 8 px, 1 frame | 24 x 24 px | P1 | TBD / TBD |
-| 5 | Comet Cannon | Legendary | 16 x 8 px, 1 frame | 24 x 24 px | P1 | TBD / TBD |
+| 1 | Pop Pistol | Common | 16 x 8 px, 1 frame | 24 x 24 px | P0 | Code art, shipped as Pixel Pistol |
+| 2 | Bolt Carbine | Uncommon | 16 x 8 px, 1 frame | 24 x 24 px | P1 | Code art, shipped as Rapid Repeater |
+| 3 | Sprout Scatter | Rare | 16 x 8 px, 1 frame | 24 x 24 px | P1 | Code art, shipped as Scatter Cannon |
+| 4 | Quill Rifle | Epic | 16 x 8 px, 1 frame | 24 x 24 px | P1 | Code art, shipped as Burst Blaster |
+| 5 | Comet Cannon | Legendary | 16 x 8 px, 1 frame | 24 x 24 px | P1 | Code art, shipped as Long Laser |
 
 File pattern: `wpn_<name>_held_16x8.png`, `wpn_<name>_icon_24x24.png`. Palette limit: 12 colours each, plus outline.
 Rarity tint is a palette slot swap; artists do not draw five tints.
 
 ### 2.2 Pickaxe
 
-| Asset | Size | Frames | Sheet | Priority | File | Asset ID |
+| Asset | Size | Frames | Sheet | Priority | File | Shipped as |
 |---|---|---|---|---|---|---|
-| Pickaxe held | 16 x 16 px | 1 | 1 x 1 | P0 | `tool_pickaxe_held_16x16.png` | TBD (fill after upload) |
-| Pickaxe icon | 16 x 16 px | 1 | 1 x 1 | P0 | `tool_pickaxe_icon_16x16.png` | TBD (fill after upload) |
+| Pickaxe held | 16 x 16 px | 1 | 1 x 1 | P0 | `tool_pickaxe_held_16x16.png` | Code art |
+| Pickaxe icon | 16 x 16 px | 1 | 1 x 1 | P0 | `tool_pickaxe_icon_16x16.png` | Code art |
 
 Palette limit: 10 colours.
 
 ### 2.3 Consumables
 
-| Item | Icon size | Frames | Priority | File | Asset ID |
+| Item | Icon size | Frames | Priority | File | Shipped as |
 |---|---|---|---|---|---|
-| Shield Potion | 16 x 16 px | 1 | P0 | `item_shield_potion_icon_16x16.png` | TBD (fill after upload) |
-| Med Kit | 16 x 16 px | 1 | P0 | `item_med_kit_icon_16x16.png` | TBD (fill after upload) |
-| Bandage | 16 x 16 px | 1 | P0 | `item_bandage_icon_16x16.png` | TBD (fill after upload) |
-| Shield Potion (world pickup) | 12 x 12 px | 1 | P1 | `item_shield_potion_world_12x12.png` | TBD (fill after upload) |
-| Med Kit (world pickup) | 12 x 12 px | 1 | P1 | `item_med_kit_world_12x12.png` | TBD (fill after upload) |
-| Bandage (world pickup) | 12 x 12 px | 1 | P1 | `item_bandage_world_12x12.png` | TBD (fill after upload) |
+| Shield Potion | 16 x 16 px | 1 | P0 | `item_shield_potion_icon_16x16.png` | Code art |
+| Med Kit | 16 x 16 px | 1 | P0 | `item_med_kit_icon_16x16.png` | Code art |
+| Bandage | 16 x 16 px | 1 | P0 | `item_bandage_icon_16x16.png` | Code art |
+| Shield Potion (world pickup) | 12 x 12 px | 1 | P1 | `item_shield_potion_world_12x12.png` | Code art, the same sprite as the icon |
+| Med Kit (world pickup) | 12 x 12 px | 1 | P1 | `item_med_kit_world_12x12.png` | Code art, the same sprite as the icon |
+| Bandage (world pickup) | 12 x 12 px | 1 | P1 | `item_bandage_world_12x12.png` | Code art, the same sprite as the icon |
 
 Palette limit: 10 colours per item.
 
@@ -203,7 +205,7 @@ Palette limit: 16 colours per wall file (including outline, baked on the outer e
 | Metal | `moltenalloy` | Molten Alloy | P1 |
 | Metal | `diamondchrome` | Diamond Chrome | P1 |
 
-Each row = 8 image files (3 face states + 3 cap states + build + destroy) = 120 files total. Asset ID for each file: `TBD (fill after upload)`.
+Each row = 8 image files (3 face states + 3 cap states + build + destroy) = 120 files total. **Shipped as:** code art for all 15 skins above and 6 more, with all three damage states on face and cap. Building and breaking are done in code (the face rises behind a scaffold, then breaks into particles), so there are no build or destroy sheets.
 
 Example names: `wall_wood_default_face_intact_40x32.png`, `wall_wood_default_cap_intact_40x6.png`,
 `wall_brick_neoncity_build_40x32_x6.png`.
@@ -214,46 +216,46 @@ Example names: `wall_wood_default_face_intact_40x32.png`, `wall_wood_default_cap
 
 ### 4.1 Trees, rocks, bushes, crates
 
-| Asset | Size | Frames | Sheet | Priority | Palette | File | Asset ID |
+| Asset | Size | Frames | Sheet | Priority | Palette | File | Shipped as |
 |---|---|---|---|---|---|---|---|
-| Tree (broadleaf) | 32 x 40 px | 1 | 1 x 1 | P0 | `Tree`, max 14 colours | `prop_tree_32x40.png` | TBD (fill after upload) |
-| Pine tree | 28 x 40 px | 1 | 1 x 1 | P0 | `PineTree`, max 14 colours | `prop_pine_28x40.png` | TBD (fill after upload) |
-| Rock | 24 x 16 px | 1 | 1 x 1 | P0 | `Rock`, max 10 colours | `prop_rock_24x16.png` | TBD (fill after upload) |
-| Bush | 24 x 18 px | 1 | 1 x 1 | P0 | `Bush`, max 10 colours | `prop_bush_24x18.png` | TBD (fill after upload) |
-| Crate | 18 x 18 px | 1 | 1 x 1 | P0 | `Crate`, max 10 colours | `prop_crate_18x18.png` | TBD (fill after upload) |
-| Tree stump (harvested) | 32 x 12 px | 1 | 1 x 1 | P1 | `Tree` | `prop_tree_stump_32x12.png` | TBD (fill after upload) |
-| Rock chip (harvested) | 24 x 10 px | 1 | 1 x 1 | P1 | `Rock` | `prop_rock_chip_24x10.png` | TBD (fill after upload) |
+| Tree (broadleaf) | 32 x 40 px | 1 | 1 x 1 | P0 | `Tree`, max 14 colours | `prop_tree_32x40.png` | Code art |
+| Pine tree | 28 x 40 px | 1 | 1 x 1 | P0 | `PineTree`, max 14 colours | `prop_pine_28x40.png` | Code art |
+| Rock | 24 x 16 px | 1 | 1 x 1 | P0 | `Rock`, max 10 colours | `prop_rock_24x16.png` | Code art |
+| Bush | 24 x 18 px | 1 | 1 x 1 | P0 | `Bush`, max 10 colours | `prop_bush_24x18.png` | Code art |
+| Crate | 18 x 18 px | 1 | 1 x 1 | P0 | `Crate`, max 10 colours | `prop_crate_18x18.png` | Code art |
+| Tree stump (harvested) | 32 x 12 px | 1 | 1 x 1 | P1 | `Tree` | `prop_tree_stump_32x12.png` | Not shipped: a harvested prop breaks into chips and disappears for the rest of the match |
+| Rock chip (harvested) | 24 x 10 px | 1 | 1 x 1 | P1 | `Rock` | `prop_rock_chip_24x10.png` | Not shipped: a harvested prop breaks into chips and disappears for the rest of the match |
 
 ### 4.2 Chests (4 rarities, open animation)
 
 Each chest: 2 frames (frame 1 closed, frame 2 open). Sheet 2 x 1 = 40 x 16 px.
 
-| Rarity | Palette | File | Priority | Asset ID |
+| Rarity | Palette | File | Priority | Shipped as |
 |---|---|---|---|---|
-| Common | `ChestCommon` | `prop_chest_common_20x16_x2.png` | P1 | TBD (fill after upload) |
-| Rare | `ChestRare` | `prop_chest_rare_20x16_x2.png` | P1 | TBD (fill after upload) |
-| Epic | `ChestEpic` | `prop_chest_epic_20x16_x2.png` | P1 | TBD (fill after upload) |
-| Legendary | `ChestLegendary` | `prop_chest_legendary_20x16_x2.png` | P1 | TBD (fill after upload) |
+| Common | `ChestCommon` | `prop_chest_common_20x16_x2.png` | P1 | Code art, 2 frames (closed, open) |
+| Rare | `ChestRare` | `prop_chest_rare_20x16_x2.png` | P1 | Code art, 2 frames (closed, open) |
+| Epic | `ChestEpic` | `prop_chest_epic_20x16_x2.png` | P1 | Code art, 2 frames (closed, open) |
+| Legendary | `ChestLegendary` | `prop_chest_legendary_20x16_x2.png` | P1 | Code art, 2 frames (closed, open) |
 
 Palette limit: 12 colours each. Chests are earned in-match; see the compliance rules in ROADMAP.md (no chest sold for
 Robux or purchasable currency; odds shown for any random reward).
 
 ### 4.3 Supply drop (proposed)
 
-| Asset | Size | Frames | Sheet | FPS | Priority | File | Asset ID |
+| Asset | Size | Frames | Sheet | FPS | Priority | File | Shipped as |
 |---|---|---|---|---|---|---|---|
-| Supply drop (parachute crate, falling) | 32 x 32 px | 4 | 4 x 1 (128 x 32) | 8 | P1 | `prop_supplydrop_32x32_x4.png` | TBD (fill after upload) |
-| Supply drop (landed) | 32 x 32 px | 1 | 1 x 1 | - | P1 | `prop_supplydrop_landed_32x32.png` | TBD (fill after upload) |
+| Supply drop (parachute crate, falling) | 32 x 32 px | 4 | 4 x 1 (128 x 32) | 8 | P1 | `prop_supplydrop_32x32_x4.png` | Code art, 1 frame (crate under a parachute) that falls in code |
+| Supply drop (landed) | 32 x 32 px | 1 | 1 x 1 | - | P1 | `prop_supplydrop_landed_32x32.png` | Code art, open frame only |
 
 ### 4.4 Ground tiles (proposed)
 
-| Tile | Size | Variants | File pattern | Priority | Asset ID |
+| Tile | Size | Variants | File pattern | Priority | Shipped as |
 |---|---|---|---|---|---|
-| Grass | 40 x 40 px (one 8-stud grid cell) | 4 | `ground_grass_v1..v4_40x40.png` | P0 | TBD (fill after upload) |
-| Dirt | 40 x 40 px | 2 | `ground_dirt_v1..v2_40x40.png` | P1 | TBD (fill after upload) |
-| Sand | 40 x 40 px | 2 | `ground_sand_v1..v2_40x40.png` | P1 | TBD (fill after upload) |
-| Stone path | 40 x 40 px | 2 | `ground_stone_v1..v2_40x40.png` | P1 | TBD (fill after upload) |
-| Lobby plaza | 40 x 40 px | 2 | `ground_plaza_v1..v2_40x40.png` | P1 | TBD (fill after upload) |
+| Grass | 40 x 40 px (one 8-stud grid cell) | 4 | `ground_grass_v1..v4_40x40.png` | P0 | Flat coloured parts, no tile art |
+| Dirt | 40 x 40 px | 2 | `ground_dirt_v1..v2_40x40.png` | P1 | Flat coloured parts, no tile art |
+| Sand | 40 x 40 px | 2 | `ground_sand_v1..v2_40x40.png` | P1 | Flat coloured parts, no tile art |
+| Stone path | 40 x 40 px | 2 | `ground_stone_v1..v2_40x40.png` | P1 | Not shipped |
+| Lobby plaza | 40 x 40 px | 2 | `ground_plaza_v1..v2_40x40.png` | P1 | Not shipped |
 
 Ground tiles are 40 x 40 px, matching one 8-stud grid cell, and are seamless on all four edges. Palette limit: 8 colours each.
 
@@ -274,19 +276,19 @@ Exact decor list is set by the map design and may change. (proposed)
 
 Frames play in order on a fixed grid. Sheets are horizontal strips unless stated.
 
-| Effect | Frame size | Frames | Sheet px | FPS | Loop | Priority | File | Asset ID |
+| Effect | Frame size | Frames | Sheet px | FPS | Loop | Priority | File | Shipped as |
 |---|---|---|---|---|---|---|---|---|
-| Construction dust | 16 x 16 | 6 | 96 x 16 | 12 | no | P0 | `vfx_dust_build_16x16_x6.png` | TBD (fill after upload) |
-| Wall break debris | 12 x 12 | 6 | 72 x 12 | 14 | no | P0 | `vfx_debris_wall_12x12_x6.png` | TBD (fill after upload) |
-| Hit sparks | 12 x 12 | 4 | 48 x 12 | 16 | no | P0 | `vfx_sparks_hit_12x12_x4.png` | TBD (fill after upload) |
-| Muzzle flash | 12 x 12 | 3 | 36 x 12 | 18 | no | P0 | `vfx_muzzle_12x12_x3.png` | TBD (fill after upload) |
-| Shield shimmer | 32 x 32 | 6 | 192 x 32 | 8 | yes | P1 | `vfx_shield_shimmer_32x32_x6.png` | TBD (fill after upload) |
-| Pickup sparkle | 12 x 12 | 6 | 72 x 12 | 12 | no | P1 | `vfx_pickup_sparkle_12x12_x6.png` | TBD (fill after upload) |
-| Chest open burst | 32 x 32 | 6 | 192 x 32 | 14 | no | P1 | `vfx_chest_burst_32x32_x6.png` | TBD (fill after upload) |
-| Level-up | 32 x 32 | 8 | 256 x 32 | 12 | no | P2 | `vfx_levelup_32x32_x8.png` | TBD (fill after upload) |
-| Tier-up (battle pass) | 32 x 32 | 8 | 256 x 32 | 12 | no | P2 | `vfx_tierup_32x32_x8.png` | TBD (fill after upload) |
-| Victory confetti | 16 x 16 | 12 | 192 x 16 | 12 | no | P1 | `vfx_confetti_16x16_x12.png` | TBD (fill after upload) |
-| Storm edge | 32 x 16 | 4 | 128 x 16 | 6 | yes, tileable | P1 | `vfx_storm_edge_32x16_x4.png` | TBD (fill after upload) |
+| Construction dust | 16 x 16 | 6 | 96 x 16 | 12 | no | P0 | `vfx_dust_build_16x16_x6.png` | Code particles |
+| Wall break debris | 12 x 12 | 6 | 72 x 12 | 14 | no | P0 | `vfx_debris_wall_12x12_x6.png` | Code particles in the colours of the wall skin |
+| Hit sparks | 12 x 12 | 4 | 48 x 12 | 16 | no | P0 | `vfx_sparks_hit_12x12_x4.png` | Code particles |
+| Muzzle flash | 12 x 12 | 3 | 36 x 12 | 18 | no | P0 | `vfx_muzzle_12x12_x3.png` | Code pixel flash, plus a burst per blaster skin |
+| Shield shimmer | 32 x 32 | 6 | 192 x 32 | 8 | yes | P1 | `vfx_shield_shimmer_32x32_x6.png` | Code particles when the shield is hit, breaks or is gained. No lasting shimmer |
+| Pickup sparkle | 12 x 12 | 6 | 72 x 12 | 12 | no | P1 | `vfx_pickup_sparkle_12x12_x6.png` | Code particles |
+| Chest open burst | 32 x 32 | 6 | 192 x 32 | 14 | no | P1 | `vfx_chest_burst_32x32_x6.png` | Code particles |
+| Level-up | 32 x 32 | 8 | 256 x 32 | 12 | no | P2 | `vfx_levelup_32x32_x8.png` | Code particles on the banner |
+| Tier-up (battle pass) | 32 x 32 | 8 | 256 x 32 | 12 | no | P2 | `vfx_tierup_32x32_x8.png` | Code particles on the banner |
+| Victory confetti | 16 x 16 | 12 | 192 x 16 | 12 | no | P1 | `vfx_confetti_16x16_x12.png` | Code particles (Confetti Victory FX) |
+| Storm edge | 32 x 16 | 4 | 128 x 16 | 6 | yes, tileable | P1 | `vfx_storm_edge_32x16_x4.png` | Animated parts (`StormController`) |
 
 Palette limit: 8 colours per VFX sheet, including the outline only where specified. Hit sparks and muzzle flash use
 no outline.
@@ -300,10 +302,10 @@ no outline.
 All panels use a 24 x 24 px source with **slice margins of 8 px on all four sides** (`SliceCenter = Rect(8, 8, 16, 16)`).
 Sheet layout: 24 x 24 single image. The 3 px dark outer border and 2 px gold inner border sit in the 8 px margin.
 
-| Asset | Fill | Size | Slice margin (L/R/T/B) | Priority | File | Asset ID |
+| Asset | Fill | Size | Slice margin (L/R/T/B) | Priority | File | Shipped as |
 |---|---|---|---|---|---|---|
-| Panel main | `#2B2257` | 24 x 24 | 8 / 8 / 8 / 8 | P0 | `ui_panel_main_24x24_s8.png` | TBD (fill after upload) |
-| Panel inner | `#3A2F78` | 24 x 24 | 8 / 8 / 8 / 8 | P0 | `ui_panel_inner_24x24_s8.png` | TBD (fill after upload) |
+| Panel main | `#2B2257` | 24 x 24 | 8 / 8 / 8 / 8 | P0 | `ui_panel_main_24x24_s8.png` | Drawn in code (`UIKit`) |
+| Panel inner | `#3A2F78` | 24 x 24 | 8 / 8 / 8 / 8 | P0 | `ui_panel_inner_24x24_s8.png` | Drawn in code (`UIKit`) |
 
 Palette limit: 6 colours. Border colours: dark `#120C24`, gold `#E8B92F`. Shadow (`#000000` at 60 %) is drawn in code.
 
@@ -318,28 +320,28 @@ Button source: 24 x 24 px, slice margins 6 px on all sides (`SliceCenter = Rect(
 | Green | `#3FB84A` | `ui_btn_green_normal_24x24_s6.png` | `ui_btn_green_hover_24x24_s6.png` | `ui_btn_green_pressed_24x24_s6.png` | P0 |
 | Red | `#D94848` | `ui_btn_red_normal_24x24_s6.png` | `ui_btn_red_hover_24x24_s6.png` | `ui_btn_red_pressed_24x24_s6.png` | P0 |
 
-Asset ID for each of the 12 files: `TBD (fill after upload)`. Pressed state sits 2 px lower in the art (the code also
+**Shipped as:** drawn in code (`UIKit.Button`: normal, hover, pressed, focus and disabled). Pressed state sits 2 px lower in the art (the code also
 sinks the button 2 px, so the art shows only the darker bottom edge). Palette limit: 8 colours per button.
 
 ### 6.3 Rarity frames
 
 32 x 32 px frame, transparent centre, 3 px border in the rarity colour, dark 1 px outline. Suggested colours (proposed):
 
-| Rarity | Suggested colour | File | Priority | Asset ID |
+| Rarity | Suggested colour | File | Priority | Shipped as |
 |---|---|---|---|---|
-| Common | `#9AA0A6` | `ui_rarity_common_32x32.png` | P0 | TBD (fill after upload) |
-| Uncommon | `#4CC36B` | `ui_rarity_uncommon_32x32.png` | P0 | TBD (fill after upload) |
-| Rare | `#3E8EDE` | `ui_rarity_rare_32x32.png` | P0 | TBD (fill after upload) |
-| Epic | `#9B4FD9` | `ui_rarity_epic_32x32.png` | P0 | TBD (fill after upload) |
-| Legendary | `#E8B92F` | `ui_rarity_legendary_32x32.png` | P0 | TBD (fill after upload) |
-| Mythic | `#FF5CA8` | `ui_rarity_mythic_32x32.png` | P1 | TBD (fill after upload) |
+| Common | `#9AA0A6` | `ui_rarity_common_32x32.png` | P0 | Drawn in code |
+| Uncommon | `#4CC36B` | `ui_rarity_uncommon_32x32.png` | P0 | Drawn in code |
+| Rare | `#3E8EDE` | `ui_rarity_rare_32x32.png` | P0 | Drawn in code |
+| Epic | `#9B4FD9` | `ui_rarity_epic_32x32.png` | P0 | Drawn in code |
+| Legendary | `#E8B92F` | `ui_rarity_legendary_32x32.png` | P0 | Drawn in code |
+| Mythic | `#FF5CA8` | `ui_rarity_mythic_32x32.png` | P1 | Drawn in code |
 
 ### 6.4 Currency icons
 
-| Currency | Size | Frames | Priority | File | Asset ID |
+| Currency | Size | Frames | Priority | File | Shipped as |
 |---|---|---|---|---|---|
-| Pixel Coins | 16 x 16 px | 6 (spin) | P0 | `ui_currency_coins_96x16.png` | TBD (fill after upload) |
-| Royale Gems | 16 x 16 px | 4 (glint) | P0 | `ui_currency_gems_64x16.png` | TBD (fill after upload) |
+| Pixel Coins | 16 x 16 px | 6 (spin) | P0 | `ui_currency_coins_96x16.png` | Code art (`Sprites.ShopArt`) |
+| Royale Gems | 16 x 16 px | 4 (glint) | P0 | `ui_currency_gems_64x16.png` | Code art (`Sprites.ShopArt`) |
 
 Palette limit: 6 colours each. Phase 7 draws both in code (`Sprites.ShopArt`, keys `Coin` and `Gem`), so no upload is needed to run the game.
 
@@ -347,16 +349,16 @@ Palette limit: 6 colours each. Phase 7 draws both in code (`Sprites.ShopArt`, ke
 
 Drawn in code by `Sprites.ShopArt.BuildIcon(key)`. Uploaded art can replace them later; until then the code art is what players see.
 
-| Key | Size | Frames | Priority | File (optional upload) | Asset ID |
+| Key | Size | Frames | Priority | File (optional upload) | Shipped as |
 |---|---|---|---|---|---|
-| `GemPackS` pouch | 32 x 32 px | 1 | P1 | `ui_shop_gempack_s_32x32.png` | TBD (fill after upload) |
-| `GemPackM` sack | 32 x 32 px | 1 | P1 | `ui_shop_gempack_m_32x32.png` | TBD (fill after upload) |
-| `GemPackL` crate | 32 x 32 px | 1 | P1 | `ui_shop_gempack_l_32x32.png` | TBD (fill after upload) |
-| `GemPackXL` vault | 32 x 32 px | 1 | P1 | `ui_shop_gempack_xl_32x32.png` | TBD (fill after upload) |
-| `GiftDaily`, `GiftWeekly`, `GiftWelcome` | 24 x 24 px | 2 (bow bob) | P1 | `ui_shop_gift_<kind>_48x24.png` | TBD (fill after upload) |
-| `Vip` badge | 32 x 32 px | 4 (shine) | P1 | `ui_shop_vip_128x32.png` | TBD (fill after upload) |
-| `History` scroll | 16 x 16 px | 1 | P2 | `ui_shop_history_16x16.png` | TBD (fill after upload) |
-| `Bundle` boxes | 24 x 24 px | 1 | P2 | `ui_shop_bundle_24x24.png` | TBD (fill after upload) |
+| `GemPackS` pouch | 32 x 32 px | 1 | P1 | `ui_shop_gempack_s_32x32.png` | Code art (`Sprites.ShopArt`) |
+| `GemPackM` sack | 32 x 32 px | 1 | P1 | `ui_shop_gempack_m_32x32.png` | Code art (`Sprites.ShopArt`) |
+| `GemPackL` crate | 32 x 32 px | 1 | P1 | `ui_shop_gempack_l_32x32.png` | Code art (`Sprites.ShopArt`) |
+| `GemPackXL` vault | 32 x 32 px | 1 | P1 | `ui_shop_gempack_xl_32x32.png` | Code art (`Sprites.ShopArt`) |
+| `GiftDaily`, `GiftWeekly`, `GiftWelcome` | 24 x 24 px | 2 (bow bob) | P1 | `ui_shop_gift_<kind>_48x24.png` | Code art (`Sprites.ShopArt`) |
+| `Vip` badge | 32 x 32 px | 4 (shine) | P1 | `ui_shop_vip_128x32.png` | Code art (`Sprites.ShopArt`) |
+| `History` scroll | 16 x 16 px | 1 | P2 | `ui_shop_history_16x16.png` | Code art (`Sprites.ShopArt`) |
+| `Bundle` boxes | 24 x 24 px | 1 | P2 | `ui_shop_bundle_24x24.png` | Code art (`Sprites.ShopArt`) |
 
 ### 6.4c Robux products and game passes (Phases 7 and 8)
 
@@ -389,20 +391,20 @@ Pictures: `product-icons/*.png` (512 x 512, made from the game's own sprites).
 
 All 16 x 16 px, 1 frame, palette limit 8 colours.
 
-| Nav item | File | Priority | Asset ID |
+| Nav item | File | Priority | Shipped as |
 |---|---|---|---|
-| PLAY | `ui_nav_play_16x16.png` | P0 | TBD (fill after upload) |
-| LOCKER | `ui_nav_locker_16x16.png` | P0 | TBD (fill after upload) |
-| SHOP | `ui_nav_shop_16x16.png` | P0 | TBD (fill after upload) |
-| BATTLE PASS | `ui_nav_battlepass_16x16.png` | P1 | TBD (fill after upload) |
-| QUESTS | `ui_nav_quests_16x16.png` | P1 | TBD (fill after upload) |
-| CAREER | `ui_nav_career_16x16.png` | P1 | TBD (fill after upload) |
+| PLAY | `ui_nav_play_16x16.png` | P0 | Not shipped: the tabs use text |
+| LOCKER | `ui_nav_locker_16x16.png` | P0 | Not shipped: the tabs use text |
+| SHOP | `ui_nav_shop_16x16.png` | P0 | Not shipped: the tabs use text |
+| BATTLE PASS | `ui_nav_battlepass_16x16.png` | P1 | Not shipped: the tabs use text |
+| QUESTS | `ui_nav_quests_16x16.png` | P1 | Not shipped: the tabs use text |
+| CAREER | `ui_nav_career_16x16.png` | P1 | Not shipped: the tabs use text |
 
 ### 6.6 Logo
 
-| Asset | Size | Priority | File | Asset ID |
+| Asset | Size | Priority | File | Shipped as |
 |---|---|---|---|---|
-| PIXEL ROYALE logo | 128 x 48 px (1x, no upscale) | P0 | `ui_logo_pixelroyale_128x48.png` | TBD (fill after upload) |
+| PIXEL ROYALE logo | 128 x 48 px (1x, no upscale) | P0 | `ui_logo_pixelroyale_128x48.png` | Drawn in code (`LobbyFX.Logo`) |
 
 Palette limit: 24 colours. The outline is baked in the logo. Title text is drawn at 1x in the art, never typeset in the UI.
 
@@ -410,17 +412,17 @@ Palette limit: 24 colours. The outline is baked in the logo. Title text is drawn
 
 Segment = one pixel-block cell of the `Bar` control (UIKit). Used to build segmented bars.
 
-| Asset | Size | Priority | File | Asset ID |
+| Asset | Size | Priority | File | Shipped as |
 |---|---|---|---|---|
-| Health segment (fill `#4BD65A`) | 4 x 8 px | P0 | `ui_bar_health_seg_4x8.png` | TBD (fill after upload) |
-| Shield segment (fill `#47A8FF`) | 4 x 8 px | P0 | `ui_bar_shield_seg_4x8.png` | TBD (fill after upload) |
-| Bar track (dark `#120C24`) | 4 x 8 px | P0 | `ui_bar_track_4x8.png` | TBD (fill after upload) |
+| Health segment (fill `#4BD65A`) | 4 x 8 px | P0 | `ui_bar_health_seg_4x8.png` | Drawn in code (`UIKit` Bar) |
+| Shield segment (fill `#47A8FF`) | 4 x 8 px | P0 | `ui_bar_shield_seg_4x8.png` | Drawn in code (`UIKit` Bar) |
+| Bar track (dark `#120C24`) | 4 x 8 px | P0 | `ui_bar_track_4x8.png` | Drawn in code (`UIKit` Bar) |
 
 ---
 
 ## 7. Audio
 
-All audio uses the `Asset ID` rule: `TBD (fill after upload)`. Sample rate 44.1 kHz, mono, `.ogg`.
+The game uses library sounds (section 7.0). Original replacements would be 44.1 kHz, mono, `.ogg`.
 
 ### 7.0 Sounds in the game now (Phase 9)
 
@@ -484,38 +486,38 @@ range of each cue are in `Config/AudioConfig`. Sections 7.1 and 7.2 stay as the 
 
 ### 7.1 Sound effects
 
-| Key | File | Length (target) | Priority | Asset ID |
+| Key | File | Length (target) | Priority | Shipped as |
 |---|---|---|---|---|
-| UI click | `sfx_ui_click.ogg` | 0.1 s | P0 | TBD (fill after upload) |
-| UI hover | `sfx_ui_hover.ogg` | 0.05 s | P1 | TBD (fill after upload) |
-| Countdown tick | `sfx_countdown_tick.ogg` | 0.2 s | P0 | TBD (fill after upload) |
-| Match start (GO) | `sfx_match_go.ogg` | 0.6 s | P0 | TBD (fill after upload) |
-| Build place | `sfx_build_place.ogg` | 0.3 s | P0 | TBD (fill after upload) |
-| Build break | `sfx_build_break.ogg` | 0.5 s | P0 | TBD (fill after upload) |
-| Harvest hit | `sfx_harvest_hit.ogg` | 0.25 s | P0 | TBD (fill after upload) |
-| Pickup | `sfx_pickup.ogg` | 0.2 s | P0 | TBD (fill after upload) |
-| Shot (Pop Pistol) | `sfx_shot_pop.ogg` | 0.2 s | P0 | TBD (fill after upload) |
-| Shot (Bolt Carbine) | `sfx_shot_bolt.ogg` | 0.2 s | P1 | TBD (fill after upload) |
-| Shot (Sprout Scatter) | `sfx_shot_sprout.ogg` | 0.25 s | P1 | TBD (fill after upload) |
-| Shot (Quill Rifle) | `sfx_shot_quill.ogg` | 0.25 s | P1 | TBD (fill after upload) |
-| Shot (Comet Cannon) | `sfx_shot_comet.ogg` | 0.4 s | P1 | TBD (fill after upload) |
-| Hit (player) | `sfx_hit_player.ogg` | 0.2 s | P0 | TBD (fill after upload) |
-| Hit (wall) | `sfx_hit_wall.ogg` | 0.2 s | P1 | TBD (fill after upload) |
-| Shield absorb | `sfx_shield_absorb.ogg` | 0.3 s | P1 | TBD (fill after upload) |
-| Heal use | `sfx_heal_use.ogg` | 0.5 s | P1 | TBD (fill after upload) |
-| Eliminated | `sfx_eliminated.ogg` | 0.6 s | P1 | TBD (fill after upload) |
-| Storm tick | `sfx_storm_tick.ogg` | 0.4 s | P1 | TBD (fill after upload) |
-| Chest open | `sfx_chest_open.ogg` | 0.8 s | P1 | TBD (fill after upload) |
-| Level up | `sfx_level_up.ogg` | 0.8 s | P2 | TBD (fill after upload) |
-| Victory | `sfx_victory.ogg` | 2.0 s | P1 | TBD (fill after upload) |
+| UI click | `sfx_ui_click.ogg` | 0.1 s | P0 | Library sound: `UiClick` |
+| UI hover | `sfx_ui_hover.ogg` | 0.05 s | P1 | Library sound: `UiHover` |
+| Countdown tick | `sfx_countdown_tick.ogg` | 0.2 s | P0 | Library sound: `QueueTick` |
+| Match start (GO) | `sfx_match_go.ogg` | 0.6 s | P0 | Library sound: `MatchStart` |
+| Build place | `sfx_build_place.ogg` | 0.3 s | P0 | Library sounds: `Build_Wood`, `Build_Brick`, `Build_Metal` |
+| Build break | `sfx_build_break.ogg` | 0.5 s | P0 | Library sounds: `Break_Wood`, `Break_Brick`, `Break_Metal` |
+| Harvest hit | `sfx_harvest_hit.ogg` | 0.25 s | P0 | Library sounds: `Harvest_Wood`, `Harvest_Brick`, `Harvest_Metal` |
+| Pickup | `sfx_pickup.ogg` | 0.2 s | P0 | Library sounds: `PickupItem`, `PickupSupply` |
+| Shot (Pop Pistol) | `sfx_shot_pop.ogg` | 0.2 s | P0 | Library sound: `Shot_PixelPistol` |
+| Shot (Bolt Carbine) | `sfx_shot_bolt.ogg` | 0.2 s | P1 | Library sound: `Shot_RapidRepeater` |
+| Shot (Sprout Scatter) | `sfx_shot_sprout.ogg` | 0.25 s | P1 | Library sound: `Shot_ScatterCannon` |
+| Shot (Quill Rifle) | `sfx_shot_quill.ogg` | 0.25 s | P1 | Library sound: `Shot_BurstBlaster` |
+| Shot (Comet Cannon) | `sfx_shot_comet.ogg` | 0.4 s | P1 | Library sound: `Shot_LongLaser` |
+| Hit (player) | `sfx_hit_player.ogg` | 0.2 s | P0 | Library sounds: `HitPlayer`, `Hurt` |
+| Hit (wall) | `sfx_hit_wall.ogg` | 0.2 s | P1 | Library sounds: the `Harvest_` cues, softer |
+| Shield absorb | `sfx_shield_absorb.ogg` | 0.3 s | P1 | Not shipped: no sound of its own |
+| Heal use | `sfx_heal_use.ogg` | 0.5 s | P1 | Library sounds: `HealDone`, `ShieldDone` |
+| Eliminated | `sfx_eliminated.ogg` | 0.6 s | P1 | Library sounds: `Elimination`, `PlayerOut` |
+| Storm tick | `sfx_storm_tick.ogg` | 0.4 s | P1 | Library sound: `StormHit` |
+| Chest open | `sfx_chest_open.ogg` | 0.8 s | P1 | Library sound: `ChestOpen` |
+| Level up | `sfx_level_up.ogg` | 0.8 s | P2 | Library sound: `UiLevelUp` |
+| Victory | `sfx_victory.ogg` | 2.0 s | P1 | Library music: Victory sting |
 
 ### 7.2 Music loops
 
-| Key | File | Loop length (target) | Priority | Asset ID |
+| Key | File | Loop length (target) | Priority | Shipped as |
 |---|---|---|---|---|
-| Lobby | `mus_lobby_loop.ogg` | 60 s | P1 | TBD (fill after upload) |
-| Match | `mus_match_loop.ogg` | 90 s | P1 | TBD (fill after upload) |
-| Ending / victory | `mus_ending_loop.ogg` | 30 s | P1 | TBD (fill after upload) |
+| Lobby | `mus_lobby_loop.ogg` | 60 s | P1 | Library music: Lobby, 2 tracks |
+| Match | `mus_match_loop.ogg` | 90 s | P1 | Library music: Match |
+| Ending / victory | `mus_ending_loop.ogg` | 30 s | P1 | Library music: Final, and the Victory sting |
 
 Music is ambient and must not mask SFX. Use chiptune-style 8-bit instrumentation consistent with the pixel style.
 
@@ -535,3 +537,16 @@ Music is ambient and must not mask SFX. Use chiptune-style 8-bit instrumentation
 | Audio (22 SFX, 3 music loops) | 25 | 9 | 15 | 1 |
 
 Counts are approximate where noted and are for production planning, not a contract.
+
+### 8.1 Not shipped (priorities P0 and P1)
+
+Everything else in this file with priority P0 or P1 is in the game as code art, code effects or a library sound.
+
+| Not shipped | Priority | What players see instead |
+|---|---|---|
+| Body animation: build | P1 | The wall rises from the ground with a scaffold and dust |
+| Body animation: hit | P1 | Hit particles, a damage number and a sound |
+| Tree stump, rock chip | P1 | The prop breaks into chips and disappears for the rest of the match |
+| Ground tiles: stone path, lobby plaza | P1 | Flat coloured ground |
+| Navigation icons (6) | P0 / P1 | Text tabs |
+| Sound: shield absorb | P1 | The particles of the shield hit, no sound of its own |

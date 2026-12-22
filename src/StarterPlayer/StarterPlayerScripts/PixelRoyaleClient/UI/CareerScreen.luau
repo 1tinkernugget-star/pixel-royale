@@ -146,7 +146,7 @@ local function iconArt(parent, item, px)
 	if not art or not item or not item.visual or not item.visual.key or item.visual.key == 'Initial' then return false end
 	local ok, set = pcall(art.BuildIcon, item.visual.key)
 	if not ok or type(set) ~= 'table' then return false end
-	local k = math.max(1, math.floor(px / math.max(set.width, set.height)))
+	local k = UIKit.FitPixels(set.width, set.height, px, px)
 	return mountArt(parent, set, k) ~= nil
 end
 

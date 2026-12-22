@@ -1,4 +1,4 @@
--- SpriteAnimator (client): advances SpriteRenderer handles (ARCHITECTURE section 5).
+-- SpriteAnimator (client): advances SpriteRenderer handles (ARCHITECTURE sections 5 and 79).
 -- All animators share ONE RunService.Heartbeat connection, created on first use and
 -- disconnected when the last animator is destroyed. Nothing runs at require time.
 local RunService = game:GetService("RunService")
@@ -13,13 +13,18 @@ local animators = {}
 local connection = nil
 
 local function onHeartbeat(dt)
-	for i = #animators, 1, -1 do
+	local i = #animators
+	while i >= 1 do
 		local a = animators[i]
 		if a.destroyed then
-			table.remove(animators, i)
-		else
+			-- swap-remove: the last one moves into this slot (it was already visited this pass)
+			local last = #animators
+			animators[i] = animators[last]
+			animators[last] = nil
+		elseif not a.paused then
 			a:_step(dt)
 		end
+		i -= 1
 	end
 	if #animators == 0 and connection then
 		connection:Disconnect()
@@ -93,14 +98,16 @@ end
 
 -- opts.preload = true mounts every frame of every anim once (see preloadedHandle). Use it for sprites inside a
 -- CanvasGroup (lobby and locker screens): there, changing a label's image can draw the sprite blank for a frame.
+-- Only in image mode: in mosaic mode the normal Mount handle does the same without mounting everything.
 -- In-world sprites (BillboardGui) measured clean, so they keep the cheaper single label.
 function SpriteAnimator.new(parent, set, opts)
 	local self = setmetatable({}, SpriteAnimator)
 	self.set = set
-	self.baseAnim = if set.anims.idle then "idle" else "default"
+	self:_setBase(if set.anims.idle then "idle" else "default")
 	self.fps = DEFAULT_FPS
 	self.flipped = false
 	self.playing = true
+	self.paused = false
 	self.frame = 1
 	self.clock = 0
 	self.destroyed = false
@@ -108,7 +115,8 @@ function SpriteAnimator.new(parent, set, opts)
 	if opts and opts.ambient ~= nil then
 		self.ambient = opts.ambient == true
 	end
-	self.handle = if opts and opts.preload then preloadedHandle(parent, set) else nil
+	local wantPreload = opts ~= nil and opts.preload == true and SpriteRenderer.UsesImages()
+	self.handle = if wantPreload then preloadedHandle(parent, set) else nil
 	if self.handle then
 		self.handle:SetFrame(self:_currentAnim(), 1)
 	else
@@ -119,9 +127,15 @@ function SpriteAnimator.new(parent, set, opts)
 	return self
 end
 
+-- Sets the base anim and its _flip name once, so no string is built per frame.
+function SpriteAnimator:_setBase(animName)
+	self.baseAnim = animName
+	self.flipAnim = if self.set.anims[animName .. "_flip"] then animName .. "_flip" else nil
+end
+
 function SpriteAnimator:_currentAnim()
-	if self.flipped and self.set.anims[self.baseAnim .. "_flip"] then
-		return self.baseAnim .. "_flip"
+	if self.flipped and self.flipAnim then
+		return self.flipAnim
 	end
 	return self.baseAnim
 end
@@ -142,11 +156,11 @@ function SpriteAnimator:Play(animName, fps)
 		warn("[SpriteAnimator] no anim '" .. tostring(animName) .. "' in " .. tostring(self.set.key))
 		return
 	end
-	self.baseAnim = animName
+	self:_setBase(animName)
 	self.fps = fps or self.fps
 	self.frame = 1
 	self.clock = 0
-	self:_apply()
+	self:_apply() -- also while paused: the new state shows at once
 end
 
 function SpriteAnimator:SetFlipped(flipped)
@@ -158,7 +172,16 @@ function SpriteAnimator:SetFlipped(flipped)
 	if self.frame > self:_frameCount() then
 		self.frame = 1
 	end
-	self:_apply()
+	self:_apply() -- also while paused: shows at once
+end
+
+-- A paused animator is skipped by the shared Heartbeat and keeps its frame.
+function SpriteAnimator:SetPaused(on)
+	on = on and true or false
+	if self.destroyed or self.paused == on then
+		return
+	end
+	self.paused = on
 end
 
 function SpriteAnimator:_step(dt)

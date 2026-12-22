@@ -34,6 +34,7 @@ function PlayerService:Init(registry)
 	local shared = game:GetService("ReplicatedStorage"):WaitForChild("PixelRoyale", 10)
 	self.Constants = require(shared.Constants)
 	self.Net = require(shared.Net)
+	self.GameConfig = require(shared.Config.GameConfig)
 	self.Signal = require(shared.Util.Signal)
 	self.RateLimiter = require(shared.Util.RateLimiter)
 	self.Attr = self.Constants.PlayerAttr
@@ -117,6 +118,20 @@ function PlayerService:_lobbySpawn(): any
 	return Vector3.zero
 end
 
+-- Single source for the movement values on every spawn (JumpPower 0: the game has no jumping).
+function PlayerService:_applyMovement(humanoid: Humanoid)
+	humanoid.WalkSpeed = self.GameConfig.WalkSpeed
+	humanoid.JumpPower = 0
+end
+
+-- Tells AntiCheatService about a move the server made (from = position just before it, when the move is done).
+function PlayerService:_noteMove(player: Player, position: Vector3, from: Vector3?)
+	local ac = self.Registry and self.Registry.AntiCheatService
+	if ac and type(ac.NoteMove) == "function" then
+		ac:NoteMove(player, position, from)
+	end
+end
+
 function PlayerService:_onHumanoidDied(player: Player, humanoid: Humanoid)
 	if player:GetAttribute(self.Attr.Alive) ~= true then
 		return
@@ -147,7 +162,10 @@ function PlayerService:_watchCharacters()
 						self:_onHumanoidDied(player, humanoid)
 					elseif not self.ArenaPending[player] then
 						if hrp then
-							character:PivotTo(toLobbyCFrame(self:_lobbySpawn()))
+							local from = hrp.Position
+							local target = toLobbyCFrame(self:_lobbySpawn())
+							character:PivotTo(target)
+							self:_noteMove(player, target.Position, from)
 						else
 							self.Tracked[character] = nil
 							self:SendToLobby(player)
@@ -162,6 +180,7 @@ end
 function PlayerService:_onCharacterAdded(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid", 10)
 	if humanoid and humanoid:IsA("Humanoid") then
+		self:_applyMovement(humanoid)
 		humanoid.Died:Connect(function()
 			self:_onHumanoidDied(player, humanoid)
 		end)
@@ -174,7 +193,10 @@ function PlayerService:_onCharacterAdded(player: Player, character: Model)
 		return
 	end
 	if player:GetAttribute(self.Attr.Alive) ~= true then
-		character:PivotTo(toLobbyCFrame(self:_lobbySpawn()))
+		local from = hrp.Position
+		local target = toLobbyCFrame(self:_lobbySpawn())
+		character:PivotTo(target)
+		self:_noteMove(player, target.Position, from)
 	end
 end
 
@@ -203,6 +225,8 @@ function PlayerService:SpawnInArena(player: Player, position: any)
 	end
 	local target = toVector3(position) + Vector3.new(0, ARENA_LIFT, 0)
 	self.ArenaPending[player] = true
+	-- Armed before the load so the old character is not judged while the new one loads.
+	self:_noteMove(player, target, nil)
 	local ok, err = pcall(function()
 		player:LoadCharacter()
 	end)
@@ -213,7 +237,9 @@ function PlayerService:SpawnInArena(player: Player, position: any)
 	if ok and character then
 		local hrp = character:WaitForChild("HumanoidRootPart", 10)
 		if hrp then
+			local from = hrp.Position
 			character:PivotTo(CFrame.new(target))
+			self:_noteMove(player, target, from)
 		end
 	end
 	self.ArenaPending[player] = nil

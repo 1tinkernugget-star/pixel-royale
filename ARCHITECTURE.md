@@ -186,11 +186,11 @@ SpriteRenderer is used on the client.
 PrimaryPart), `Head` (Part 1x1x1, Transparency 1, CanCollide false, Massless, welded to root with WeldConstraint),
 `Humanoid` (RigType R15, HipHeight 1, MaxHealth 100, Health 100, RequiresNeck false, BreakJointsOnDeath false,
 DisplayDistanceType None, NameDisplayDistance 0, HealthDisplayType AlwaysOff, UseJumpPower true, JumpPower 0).
-`StarterPlayer`: CharacterWalkSpeed = GameConfig.WalkSpeed (22), CharacterJumpPower 0, CharacterUseJumpPower true,
+`StarterPlayer`: CharacterWalkSpeed = GameConfig.WalkSpeed (16), CharacterJumpPower 0, CharacterUseJumpPower true,
 `LoadCharacterAppearance` false (StarterCharacter already overrides appearance).
 Movement uses Roblox's default control scripts (keyboard / gamepad / touch thumbstick) — they move relative to the
 camera, which has a fixed yaw, so W is always screen-up. The client renders each character as a pixel sprite
-BillboardGui (CharacterSpriteController).
+on a board that faces the camera (CharacterSpriteController, section 86).
 
 ## 7. Camera
 
@@ -1684,3 +1684,165 @@ T9.1 shake off · T9.2 HUD size 80 / 100 / 120 · T9.3 rebinding, swap, reserved
   0.50 at 100 %, 0.13 with the master at 40 %; music, effects, menu sounds and master each measure 0 at 0 %.
 - Not checked: a real phone, tablet or controller. Studio's simulator does not report a connected pad, so moving the selection was checked with the arrow keys
   (same Roblox navigation) and the pad buttons with simulated presses. Also not checked: saving in a real DataStore, two or more players.
+
+# PHASE 10: OPTIMISATION, SECURITY, POLISH
+
+## 78. Rules and baseline
+- One change per measurement. "Before" (Studio, this PC, Image API off, one player): lobby 9.0 ms, match standing still 23.5 ms (p99 31), 300 walls 30.5 ms
+  (275,588 Frames in Workspace). 84,000 to 90,000 GUI Frames with no walls. Loot alone cost 11 ms: 215 drops bobbed and pulsed every frame, on screen or not.
+- Budgets: 16.7 ms on a mid-range PC with 24 players, 33 ms on a mid-range phone, under 8,000 parts per server, flat memory over 10 minutes.
+- Principle: **only what the camera can see exists**. Off screen: no sprite, no animation, no property write.
+- Looks, timings, sizes, sounds and gameplay values do not change. No setting changes meaning. Public functions named in earlier sections keep working.
+- No new remotes. No thresholds or test tools in replicated containers. Studio hooks only behind `RunService:IsStudio()`.
+
+## 79. RENDER: Sprites.SpriteRenderer, Sprites.SpriteAnimator
+(The plan. Templates, `KEEP = 24` and the cache sizes were changed while measuring: section 86 is what is in the code.)
+Same public API: `Mount(parent, set, anim, frame) → { Root, SetFrame(anim, frame), Destroy }`, `MountFrames(parent, set, anim) → { Count, SetFrame, SetShown, Destroy }`.
+New: `SpriteRenderer.UsesImages() → boolean` (probes the Image API once with a 1 x 1 EditableImage, destroys it, remembers the answer; false in mosaic mode) and
+`SpriteRenderer.Stats() → { images, imagesFree, rects, templates, mode = "image" | "mosaic" }`.
+**Mosaic (Image API off)**
+- Greedy rectangles instead of one-row runs: at the next unvisited opaque pixel, extend right while colour and alpha are equal and unvisited, then down while the whole row
+  matches; mark; repeat. Every opaque pixel is covered exactly once by its own colour. Pure function `SpriteRenderer._rects(buf, w, h) → { {x,y,w,h,color,alpha} }`.
+- One **template** Frame ("Mosaic", with its rectangle Frames) per frame key, never parented; showing a frame = `template:Clone()`. Property writes happen once, on the template.
+- A Mount handle keeps the clones it has shown (key → Frame) and only switches `Visible`: the new one on, then the old one off, in the same step. At most `KEEP = 24` per
+  handle; the least recently shown is destroyed first. Never ClearAllChildren + rebuild.
+- `MountFrames` in mosaic mode mounts lazily: one Mount handle, SetFrame switches it, SetShown sets `Root.Visible`.
+**Bounded caches**: rectangles 500 keys, templates 300 keys, least recently used goes first (templates are destroyed). EditableImages: each key counts its users (handles that show
+it now); when more than 600 exist, unused ones are destroyed, oldest first; one in use is never destroyed. An evicted key is simply built again. Keep eviction O(1) amortised
+(a tick counter per entry and a sweep down to 90 % when the limit is passed is fine).
+**SpriteAnimator**: `opts.preload` uses `preloadedHandle` only when `UsesImages()`; in mosaic mode the normal Mount handle does the same without mounting everything. New
+`animator:SetPaused(on)`: a paused animator is skipped by the shared Heartbeat and keeps its frame; Play / SetFlipped while paused store the state and show it at once.
+Iterate without allocations; a destroyed animator leaves the list by swap-remove.
+
+## 80. CULL: PixelRoyaleClient.ViewCull (new ModuleScript next to Controllers), LootSpriteController, PropSpriteController
+**ViewCull** (side effects only from the first `new`): one RenderStepped connection for all groups.
+`GetRect() → minX, minZ, maxX, maxZ` = the ground area (plane Y = MapConfig.GroundY) under the four viewport corners of CurrentCamera, refreshed at most 10 times a second and when the
+camera has moved more than 4 studs. `InView(pos: Vector3, margin: number?) → boolean`. `Stats() → { [name] = { total, shown } }`.
+`ViewCull.new({ name, show = 16, hide = 30, perFrame = 6, onShow = fn(key), onHide = fn(key) }) → group` with `Add(key, pos, radius?)`, `Move(key, pos)`, `Remove(key)` (calls onHide
+when it was shown), `IsShown(key)`, `Refresh()` (everything now, no budget), `Shown` (a set, read only), `Destroy()`.
+A key is shown when its position is within `show` + radius studs of the rectangle and hidden when farther than `hide` + radius. Keys live in a grid of 32-stud cells, so a pass only
+looks at cells under the rectangle. New keys are shown nearest first, `perFrame` per frame; after a jump of the view (more than 60 studs between two refreshes, or the first
+refresh) the budget is 40 per frame until the queue is empty. `Add` of a key inside the view is shown in the same or the next frame. onShow / onHide run in pcall (one warning per group).
+No table is allocated per frame when nothing changes.
+**LootSpriteController**: a drop has only a light record { part, set, rarity, phase, count } until it is shown. Shown: icon billboard, count billboard, glow part (exactly as today), all
+from pools: icon billboards pooled per sprite set key (Adornee and offset are set again, `Enabled` true), glow parts and count billboards from one pool each. Hidden: Adornee nil,
+Enabled false, back to the pool. Pooled GUIs live in `Workspace.PR_Sprites` (client folder), not in the part. Bob and pulse only for `group.Shown`, at 30 steps a second; the glow
+Transparency is written in steps of 0.05, only when it changes. Pools keep at most 24 free entries per key, the rest is destroyed. PixelArt "still" behaviour stays.
+**PropSpriteController**: the same for props: light record until shown; pooled billboard per set key. On show apply the live state: Opened → "open" frame, Destroyed → stays hidden,
+pixel size, offset. Shadows are pooled and shown with the prop; the Shadows setting still empties the folder. `_shake`, `_chips`, cues, `SetPropAnim` work for shown props and do
+nothing visible for hidden ones (the state is applied on show). A shake never leaves an offset behind on a pooled billboard. A falling supply crate moves: call
+`group:Move` while its `Landed` is false (10 times a second at most). Destroying of a part always frees its visuals.
+
+## 81. WORLD: WallRenderController, CharacterSpriteController
+**Walls** use `ViewCull.new({ name = "Walls", perFrame = 4 })`. A hidden wall has a record and its attribute connections, no GUI and no shadow.
+- Two SurfaceGuis per shown wall instead of three: the cap (Top) and one long side. H walls (long in X): always the +Z side (`Back`), the camera looks from +Z. V walls: the side
+  toward the camera, `Right` when camera X is greater than the wall's X, else `Left`; checked in `_update`, switched by writing `gui.Face`, with 2 studs of hysteresis.
+- Wall visuals { cap gui, side gui, flash, scaffold, mounted sprites } are pooled by material | skin | state | orientation (cap turned or not), at most 6 free per key and 60 in total,
+  Adornee instead of Parent, in `Workspace.PR_Sprites`. A pooled visual comes back with rise offset 0, flash and scaffold hidden. Damage state changes swap the visual.
+- HP bar: made on the first damage while shown, from a pool, given back when its 2 s are over.
+- `_update` loops only over shown walls, and writes a property only when its value changes. Becoming visible while under construction shows scaffold and the right state with no
+  rise animation; the finished flash and dust only play for shown walls. Break debris, hit chips, Recent skins and the Build cue behave as today.
+- `Studio only`: BindableFunction `PR_DevClient.WallStats` → `{ walls, shown, free }`.
+**Characters**: one shared Heartbeat loop instead of one connection per character. A character out of view (`ViewCull.InView(root position, 14)`) has `billboard.Enabled = false`, a paused animator, no
+dust, ambient or held-item work and a hidden name tag; coming back into view shows the right animation and flip in the same frame. The local character is always in view. Property
+writes only on change (name tags too: position rounded to whole pixels). Death shrink, emotes, swings, reskin and spectating behave as today.
+- `Studio only`: BindableFunction `PR_DevClient.Crowd(n: number) → number` makes n stand-in characters for load tests (0 removes them): client-only anchored StarterCharacter clones under
+  `Workspace.PR_ClientFX`, a Configuration object as the stand-in player (attributes SkinId, BlasterSkin, Shield, MaxShield; skins spread over the palette list), each walking a circle of 10 to 60
+  studs around the local player with a weapon in hand, drawn by exactly the same code as real players. The drawing code must take speed from a function so anchored stand-ins animate.
+
+## 82. SECURITY (server)
+Threats, most serious first, and the answer:
+| Threat | Answer |
+|---|---|
+| Hovering or sinking (shots are flat, so the player cannot be hit) | height check, put back on the ground |
+| Teleport and speed, also for a single pickup, chest or shot | distance budget, checked again at every action |
+| Walking through walls | wall crossing check |
+| Pickaxe hits through walls, shots fired from inside a wall (bugs, no cheat needed) | line of sight for melee, no shot from inside a wall |
+| Reach claims, malformed or flooding requests | existing checks, now logged |
+| Economy, purchases, saves | audited in Phases 6 to 9: one synchronous commit, receipts only in ReceiptService, session lease. No change |
+| Seeing players off screen | accepted: positions must replicate for 24 players on one map |
+**SSS.PixelRoyale.SecurityConfig** (orchestrator, read-only): every threshold and the mode of each rule: "enforce" | "log" | "off".
+**Services.AntiCheatService** (Priority 61). Never kicks, never bans, never tells the player. It refuses, puts back and logs.
+- `NoteMove(player, position)`: every server-made move calls it before or right after moving (PlayerService: spawn in the arena, lobby). The record waits for the character to arrive
+  within SettleRadius; after SettleTime it is put there. CharacterAdded starts a new waiting record.
+- `CanAct(player) → boolean`: samples the position now; false while a correction is pending or when this sample broke an enforced rule. Players that are not Alive or have no record → true (the
+  handlers have their own checks). Never errors.
+- `Reach(player, action, distance, limit)`: called by a handler that refuses for distance; logs rule "Reach" when distance > limit x ReachFactor + ReachSlack.
+- `Flag(player, rule, detail)`: score, ring buffer (last 100), one `warn` per player and rule each LogEvery seconds:
+  `[Security] Speed user=123 moved 212.0 in 0.10 s, allowed 34.1 | ping 80 ms | server 16 ms | v41`. Nothing else is stored; it goes away with the server.
+- Loop: Heartbeat, every CheckEvery seconds with the real dt, only players with Alive = true and a living character. A server hitch (dt > HitchTime) resets baselines instead of judging.
+  1. Not finite, or outside the arena by more than BoundsMargin → rule Bounds.
+  2. Speed: budget of studs, refilled with WalkSpeed x SpeedFactor x dt up to BurstStuds + refill x min(ping, PingMax); flat distance is taken out; below 0 → rule Speed.
+     WalkSpeed = GameConfig.WalkSpeed, never the value on the Humanoid the client owns.
+  3. Height: ray down from the root against everything but characters, loot and effects. Farther than HoverHeight, or root below ground, for HoverTime → rule Hover.
+  4. Walls: the straight line from the last good position to this one crosses a wall of BuildService that is older than WallAge + ping, and the shorter way around its ends (the run of
+     touching walls in line counts as one wall, up to 3 each way) is longer than the distance the player can have moved (WalkSpeed x SpeedFactor x time since the last changed position,
+     clamped to 0.35 s, + WallSlack) → rule Noclip.
+  Broken + enforce: PivotTo the last good position (keep rotation), zero velocity, wait for arrival like NoteMove. Broken + log: only the flag, baseline moves on.
+- Safety: when a rule flags at least 3 different players and more than 30 % of the living players inside 60 s, it drops to "log" for the rest of the server and warns once.
+- Studio hooks in ServerStorage.PR_DevHooks: `Sec_State(userId) → JSON { rules, flags = {rule = n}, score, recent }`, `Sec_Mode(rule, mode) → boolean`, `Sec_Clear(userId)`.
+**SSS.PixelRoyale.FxCast** (ModuleScript): `Near(remote, kind, data, posA, posB?)` fires only to players who can see or hear it: a player in the match who is not Alive (spectator) always, everybody
+else when their character is within SecurityConfig.FxRadius studs (flat) of posA or posB. Used for CombatFx Shot, WallHit, Harvest, PropBreak, Melee (CombatService) and Break (BuildService).
+**CombatService**: `_onFire` asks `CanAct` after the cheap checks; `_melee` skips a target when a wall stands between (ray against the Walls folder only), so the wall takes the hit;
+`_canFire` is false while the root point is inside a wall. **LootService** pickup and chest, **BuildService** build: `CanAct`, and `Reach` when refused for distance.
+**PlayerService**: sets `Humanoid.WalkSpeed = GameConfig.WalkSpeed`, JumpPower 0 on every spawn (single source: the value 22 written in section 6 was never in effect, StarterCharacter carries 16;
+GameConfig is now 16, the speed the game has always been played at) and calls NoteMove. Missing AntiCheatService = everything allowed (tolerate nil registry entries).
+
+## 83. POLISH: Controllers.WorldFxController (new, Priority 96), UI.StormArrow (new)
+Gaps found against brief section 14: shield effects, item pickups, chest opening in the world, equipment use; and the storm says "IN THE STORM!" but not where to go.
+**WorldFxController**: short pixel effects through `PixelFx.PlayWorld` (specs in effect pixels, 0.2 studs each; Particles and ReducedFlashing are already handled there), only for things in view
+(`ViewCull.InView(pos, 10)`), at most 8 new effects per 0.1 s:
+| Moment | Seen from | Look |
+|---|---|---|
+| Shield hit | `Shield` of any Alive player goes down | ring of blue squares pushed outward around the body, 0.3 s |
+| Shield broken | reaches 0 from above | bigger burst: blue and white shards with gravity, 0.45 s |
+| Shield gained | goes up | blue squares rising inward from a ring, 0.5 s |
+| Healed | own or other Humanoid health goes up by 5 or more in one step | green plus signs or squares rising, 0.5 s |
+| Item in use | character attribute `Using` set | small motes in the item's colour every 0.25 s while it lasts |
+| Pickup | a loot drop is removed while an Alive player stands within 9 studs | 6 squares in the rarity colour flying toward that player, 0.25 s |
+| Chest or supply crate opened | `Opened` becomes true | gold and rarity-coloured fountain with gravity, 0.6 s |
+Spawning (attribute set from nil, respawn, match start) never plays an effect. Clean connections when a player or character goes.
+**UI.StormArrow** (client, created by WorldFxController): one pixel arrow (built from Frames or a SpriteRenderer sprite, 3 px outline INK) on a circle of 120 logical px around the screen point of the local
+character, pointing to the nearest point of the target circle (State StormTargetX / Z / Radius), under it the distance ("84 M", 1 stud = 1 M). Shown while Alive, InProgress and StormPhase ≥ 1 and the player
+is outside the target circle: white outside the target, red while also outside the present circle (same formula as StormController). Hidden inside, when dead, in the lobby, and when a menu is open.
+Updated 20 times a second, written only on change. Its own ScreenGui, DisplayOrder 4 (under the HUD), never over the hotbar or panels on a phone.
+
+## 84. Executor rules for Phase 10
+Edit only the files you own, in Studio (datamodel Edit). `src/` in the repository is a read-only copy of the same code for reading. Never start or stop Play, never save or publish, never touch settings of the place.
+After writing: every changed script compiles (`loadstring` is off: `require` a clone in Edit where the module allows it) and give an honest report: what is done, what is not, what you could not check.
+Side effects only in Init / Start. Comments short and in English, no phase history. No `wait()`, no per-frame allocation in loops, no `while true` without a wait.
+
+## 85. Tests (orchestrator, Play)
+T10.1 frame time: lobby, match, 300 walls, 24 characters, moving · T10.2 parts · T10.3 memory and caches over 10 minutes and repeated matches · T10.4 junk requests on every remote with state compared before and after ·
+T10.5 teleport, speed, hover, sink, wall crossing and long reach refused and logged; normal play (walk, sprint, slide, slide around wall ends, building while running, lag of 300 ms) flags nothing · T10.6 manifest.
+
+## 86. Phase 10 as built (deviations and additions)
+**Measured** (Studio on one PC, Image API off, average ms per frame, before → after): lobby 9.0 → 6.2; match standing still 22.6-24.4 → 6.1; 300 walls 30.5 → 9.3;
+stand-in characters on screen: 4 = 6.3, 8 = 9.0-9.4, 14 = 16.5-22.7, 23 = 24.9 (before: 335-345). Runs differ by a few ms. The 16.7 ms target is not met from about 14 characters on
+screen while the Image API is off. Image mode has not been seen in Play.
+
+**SpriteRenderer (mosaic)**
+- No templates. A handle keeps every frame it has shown under its own root and only switches `Visible`: moving a frame in or out of the tree costs about 1.7 ms, `Visible` almost nothing.
+- One limit for all hidden frames together: `HIDDEN_LIMIT` = 60,000 rectangles, longest hidden first. Rectangle lists: 200 keys. EditableImages: 600, only unused ones are destroyed.
+- `BUILD_BUDGET` = 2 ms per frame: a handle that already shows something waits for its next frame, so a crowd coming into view does not freeze the game.
+- `Stats()` → `{ mode, images, imagesFree, rects, hidden, waiting }`. Studio only: BindableFunction `PR_DevClient.SpriteStats`.
+- Moving, turning or resizing a parent lays out hidden frames too. So: draw animated sprites on a canvas of a fixed pixel size.
+
+**Characters** are drawn on a board: an invisible anchored part (`PR_CharacterBoard` in `Workspace.PR_Sprites`) turned to the camera, with a SurfaceGui of a fixed canvas size (4 canvas px per
+sprite pixel). A BillboardGui changes its pixel size with the camera distance, and each change laid out every rectangle again.
+- **A SurfaceGui is cut off at the edge of its part, also with `ClipsDescendants = false`.** The board is therefore `REACH_PX` = 32 sprite pixels larger than the sprite on every side, and
+  everything hangs in the Frame `Canvas` in its middle. The longest blaster reaches 27 px, emote particles about 25 px. A longer item needs a larger `REACH_PX`.
+- Held items turn in steps: 3 degrees for your own, 6 for others. The death shrink tweens the board's size.
+
+**Pools**: spare prop sprites and spare loot icons: at most 24 per sprite type and 64 in all, per controller. Walls: 6 per key, 60 in all.
+
+**Screen space**: `WorldToViewportPoint` counts from the corner of the device safe area. A ScreenGui that places things with it uses `ScreenInsets.DeviceSafeInsets` with
+`ClipToDeviceSafeArea = false` (name tags, storm pointer). With `None` they sit beside their place on a phone with a notch.
+- StormArrow: a compass needle; it stays between the storm panel and the bottom bar on every screen, and its distance label moves beside it where it would cover the player's head.
+- EndScreen: the dark backdrop is its own oversized Frame, so it also covers the area beside a notch.
+- `UIKit.FitPixels(w, h, maxW, maxH)`: size of one sprite pixel for previews. Whole numbers on desktop; quarter steps on a phone, where whole numbers made larger skins tiny.
+
+**Security**: section 82 as planned; values in `SecurityConfig`. Two lessons from testing: weapon rays ignore parts that do not collide, so a test target must have `CanCollide = true`; and the place
+owner may use owner tools, so junk-request tests need a non-owner. Walk speed is 16 (`GameConfig.WalkSpeed`).
+
+**Tests**: `tests/` in the repository. Results: ROADMAP, "Phase 10 results".

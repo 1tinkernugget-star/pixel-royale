@@ -485,6 +485,23 @@ end
 -- Player requests
 ---------------------------------------------------------------------------
 
+-- AntiCheatService.CanAct (absent service = allowed).
+function LootService:_canAct(player: Player): boolean
+	local ac = self.Registry and self.Registry.AntiCheatService
+	if ac == nil or type(ac.CanAct) ~= "function" then
+		return true
+	end
+	return ac:CanAct(player) ~= false
+end
+
+-- Reports a refused distance to AntiCheatService (logs only when far beyond the limit).
+function LootService:_reach(player: Player, action: string, distance: number, limit: number)
+	local ac = self.Registry and self.Registry.AntiCheatService
+	if ac and type(ac.Reach) == "function" then
+		ac:Reach(player, action, distance, limit)
+	end
+end
+
 -- Toast for a pickup that could not be taken. Materials only fail at MaterialCap, so they name the material.
 function LootService:_notifyFull(player: Player, def: any)
 	local text = "INVENTORY FULL"
@@ -504,6 +521,9 @@ function LootService:_onRequestPickup(player: any, dropId: any)
 	if not self.PickupLimiter:Check(player) then
 		return
 	end
+	if not self:_canAct(player) then
+		return
+	end
 	if player:GetAttribute(self.PA.Alive) ~= true then
 		return
 	end
@@ -517,7 +537,10 @@ function LootService:_onRequestPickup(player: any, dropId: any)
 	if not drop then
 		return
 	end
-	if (hrp.Position - drop.Position).Magnitude > (cfg.PickupRange or DEFAULT_PICKUP_RANGE) then
+	local reach = cfg.PickupRange or DEFAULT_PICKUP_RANGE
+	local dist = (hrp.Position - drop.Position).Magnitude
+	if dist > reach then
+		self:_reach(player, "Pickup", dist, reach)
 		return
 	end
 	local spec = self:_dropSpec(drop)
@@ -575,6 +598,9 @@ function LootService:_onRequestOpenChest(player: any, part: any)
 	if not self.ChestLimiter:Check(player) then
 		return
 	end
+	if not self:_canAct(player) then
+		return
+	end
 	if player:GetAttribute(self.PA.Alive) ~= true then
 		return
 	end
@@ -599,7 +625,12 @@ function LootService:_onRequestOpenChest(player: any, part: any)
 		return
 	end
 	local hrp = characterRoot(player)
-	if not hrp or (hrp.Position - part.Position).Magnitude > CHEST_RANGE then
+	if not hrp then
+		return
+	end
+	local dist = (hrp.Position - part.Position).Magnitude
+	if dist > CHEST_RANGE then
+		self:_reach(player, "Chest", dist, CHEST_RANGE)
 		return
 	end
 	part:SetAttribute(PAT.Opened, true)

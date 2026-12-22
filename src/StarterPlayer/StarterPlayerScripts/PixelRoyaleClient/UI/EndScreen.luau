@@ -86,7 +86,17 @@ function EndScreen:Init(registry, playerGui)
     root.Parent = gui
     self.Root = root
 
-    UIKit.Frame({ Name = 'Dim', Size = UDim2.fromScale(1, 1), Color = Colors.BorderDark, Transparency = 0.35, ZIndex = 1, Parent = root })
+    -- The dark layer reaches past the safe area (notch strips, top bar). Root clips, so the layer sits beside it and
+    -- follows its fade.
+    gui.ClipToDeviceSafeArea = false
+    root.ZIndex = 2
+    local dim = UIKit.Frame({ Name = 'Dim', Position = UDim2.fromOffset(-400, -300), Size = UDim2.new(1, 800, 1, 600), Color = Colors.BorderDark, Transparency = 0.35, ZIndex = 1, Visible = false, Parent = gui })
+    local function followRoot()
+        dim.Visible = root.Visible
+        dim.BackgroundTransparency = 1 - (1 - root.GroupTransparency) * 0.65
+    end
+    root:GetPropertyChangedSignal('Visible'):Connect(followRoot)
+    root:GetPropertyChangedSignal('GroupTransparency'):Connect(followRoot)
 
     local panel, content = UIKit.Panel({ Name = 'EndPanel', AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(560, 470), ZIndex = 3, Parent = root })
     self.Panel = panel

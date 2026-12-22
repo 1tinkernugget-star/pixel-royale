@@ -100,6 +100,15 @@ function UIKit.IsPhone()
     return math.min(vp.X, vp.Y) < Layout.PhoneShortSide
 end
 
+-- Size of one sprite pixel, in logical px, so that a w x h sprite fills maxW x maxH. Whole numbers keep pixels crisp on a
+-- desktop. A phone shows about half a real point per logical px, so whole numbers only made larger sprites tiny there:
+-- quarter steps are used instead.
+function UIKit.FitPixels(w: number, h: number, maxW: number, maxH: number): number
+    local k = math.min(maxW / w, maxH / h)
+    if UIKit.IsPhone() then return math.max(0.25, math.floor(k * 4) / 4) end
+    return math.max(1, math.floor(k))
+end
+
 function UIKit.Tween(obj, props, duration, style, direction)
     local info = TweenInfo.new(duration or 0.2, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out)
     local tween = TweenService:Create(obj, info, props)

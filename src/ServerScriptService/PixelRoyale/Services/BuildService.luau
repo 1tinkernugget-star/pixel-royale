@@ -2,6 +2,7 @@
 -- Contract: ARCHITECTURE.md sections 21-24. Every placement is decided here; clients only request.
 -- All side effects live in Init/Start, so require() is safe in Edit.
 local StatBus = require(script.Parent.Parent:WaitForChild("StatBus"))
+local FxCast = require(script.Parent.Parent:WaitForChild("FxCast"))
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -138,7 +139,7 @@ end
 function BuildService:_removeWall(part: BasePart, rec, broadcast: boolean)
 	self:_unlink(part, rec)
 	if broadcast then
-		self.CombatFx:FireAllClients("Break", { pos = roundV(part.Position), material = rec.material })
+		FxCast.Near(self.CombatFx, "Break", { pos = roundV(part.Position), material = rec.material }, part.Position)
 	end
 	self.Pool:Release(part)
 end
@@ -199,6 +200,31 @@ end
 
 function BuildService:IsWall(part: any): boolean
 	return typeof(part) == "Instance" and self.Records[part] ~= nil
+end
+
+-- The wall part standing on an edge string ("H:i:k" / "V:i:k"), or nil. Used by AntiCheatService.
+function BuildService:GetWallAt(edge: any): BasePart?
+	if type(edge) ~= "string" then
+		return nil
+	end
+	return self.EdgeMap[edge]
+end
+
+-- AntiCheatService.CanAct (absent service = allowed).
+function BuildService:_canAct(player: Player): boolean
+	local ac = self.Registry and self.Registry.AntiCheatService
+	if ac == nil or type(ac.CanAct) ~= "function" then
+		return true
+	end
+	return ac:CanAct(player) ~= false
+end
+
+-- Reports a refused distance to AntiCheatService (logs only when far beyond the limit).
+function BuildService:_reach(player: Player, action: string, distance: number, limit: number)
+	local ac = self.Registry and self.Registry.AntiCheatService
+	if ac and type(ac.Reach) == "function" then
+		ac:Reach(player, action, distance, limit)
+	end
 end
 
 -- Walls owned by a player (accepts a Player or a UserId). Walls stay when the owner leaves.
@@ -342,6 +368,9 @@ function BuildService:_onRequestBuild(player: any, edge: any, material: any)
 	if not self.RateLimiter:Check(player) then
 		return
 	end
+	if not self:_canAct(player) then
+		return
+	end
 
 	-- Cooldown per player (PlaceInterval x 0.9). Stamped on every attempt that gets this far.
 	local clock = os.clock()
@@ -369,7 +398,9 @@ function BuildService:_onRequestBuild(player: any, edge: any, material: any)
 		return
 	end
 	local center = grid.EdgeToCFrame(edge).Position
-	if flatDistance(hrp.Position, center) > cfg.MaxBuildDistance then
+	local reach = flatDistance(hrp.Position, center)
+	if reach > cfg.MaxBuildDistance then
+		self:_reach(player, "Build", reach, cfg.MaxBuildDistance)
 		return
 	end
 	if self.EdgeMap[edge] ~= nil then

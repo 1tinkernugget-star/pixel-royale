@@ -1,13 +1,15 @@
 -- WallRenderController (Priority 95)
--- Pixel-art skins for every PR_Wall part: SurfaceGuis (cap on Top, face sprite on the two long sides),
--- damage-state swap, construction rise + scaffold blink while HP < MaxHP, a 2 s HP bar after damage,
--- and debris pops on CombatFx "Break" / "WallHit". Contract: ARCHITECTURE.md section 26.
+-- Pixel-art skins for every PR_Wall part. Only walls the camera can see (ViewCull group "Walls") have GUIs,
+-- a shadow and an HP bar. A shown wall uses one visual from a pool: a cap SurfaceGui (Top) and one long-side
+-- SurfaceGui, both adorned to the wall and parented in Workspace.PR_Sprites.
+-- Damage-state swap, construction rise and scaffold blink while HP < MaxHP, a 2 s HP bar after damage,
+-- and debris pops on CombatFx "Break" / "WallHit". Contract: ARCHITECTURE.md sections 26 and 81.
 -- Side effects only in Init/Start, so require is safe in Edit mode.
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local WallRenderController = {
@@ -50,6 +52,11 @@ local FALLBACK_STATES = {
 	{ above = 0.33, state = "dmg1" },
 	{ above = 0, state = "dmg2" },
 }
+-- Pool limits: free visuals per key and in all, free HP bars.
+local VISUAL_FREE_PER_KEY = 6
+local VISUAL_FREE_TOTAL = 60
+local BAR_FREE_MAX = 12
+local SIDE_HYSTERESIS = 1             -- studs: a wall keeps its long-side face inside this band
 
 local function makeDebris()
 	local p = Instance.new("Part")
@@ -79,6 +86,16 @@ local function fxFolder()
 	return fx
 end
 
+local function spritesFolder()
+	local f = Workspace:FindFirstChild("PR_Sprites")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "PR_Sprites"
+		f.Parent = Workspace
+	end
+	return f
+end
+
 local pixelFxCache = nil
 local function pixelFx()
 	if pixelFxCache == nil then
@@ -96,6 +113,20 @@ local function boxDistance(cf, size, pos)
 	local h = size * 0.5
 	local c = Vector3.new(math.clamp(lp.X, -h.X, h.X), math.clamp(lp.Y, -h.Y, h.Y), math.clamp(lp.Z, -h.Z, h.Z))
 	return (lp - c).Magnitude
+end
+
+-- The long side that faces the camera. H walls (long in X): Back (+Z) or Front, V walls (long in Z): Right (+X) or
+-- Left, by which side of the wall the camera is on; inside the hysteresis band the current face is kept. The camera
+-- sits a little toward +Z, so H walls show Back everywhere but along the bottom edge of the screen.
+local function sideFaceFor(isH: boolean, wallPos: Vector3, camPos: Vector3, current)
+	local d = if isH then camPos.Z - wallPos.Z else camPos.X - wallPos.X
+	if current ~= nil and math.abs(d) <= SIDE_HYSTERESIS then
+		return current
+	end
+	if isH then
+		return if d >= 0 then Enum.NormalId.Back else Enum.NormalId.Front
+	end
+	return if d >= 0 then Enum.NormalId.Right else Enum.NormalId.Left
 end
 
 -- A skin's ambient effect made bigger for the moment the wall breaks (more particles, flung faster).
@@ -150,6 +181,103 @@ local function makeScaffold(parent)
 	return sc
 end
 
+-- Visual parts (pooled with the visual) --------------------------------------------
+
+local function newGui(name, face, parent)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = name
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = PIXELS_PER_STUD
+	gui.LightInfluence = 0
+	gui.AlwaysOnTop = false
+	gui.Enabled = false
+	gui.Parent = parent
+	return gui
+end
+
+local function newRise(gui)
+	local rise = Instance.new("Frame")
+	rise.Name = "Rise"
+	rise.BackgroundTransparency = 1
+	rise.BorderSizePixel = 0
+	rise.Size = UDim2.fromScale(1, 1)
+	rise.Parent = gui
+	return rise
+end
+
+-- White tint frame, hidden until a damage swap or the completion flash.
+local function newFlash(rise)
+	local flash = Instance.new("Frame")
+	flash.Name = "Flash"
+	flash.BackgroundColor3 = Color3.new(1, 1, 1)
+	flash.BackgroundTransparency = 0.4
+	flash.BorderSizePixel = 0
+	flash.Size = UDim2.fromScale(1, 1)
+	flash.ZIndex = 5
+	flash.Visible = false
+	flash.Parent = rise
+	return flash
+end
+
+local function newHolder(parent)
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.Parent = parent
+	return holder
+end
+
+-- Bar: a BillboardGui with a background and a fill; pooled, Adornee and Enabled set per use.
+local function makeBar()
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "PR_WallHP"
+	gui.Size = UDim2.fromOffset(60, 8)
+	gui.AlwaysOnTop = false
+	gui.LightInfluence = 0
+	gui.MaxDistance = MAX_DISTANCE
+	gui.Enabled = false
+	local bg = Instance.new("Frame")
+	bg.BackgroundColor3 = BAR_BG
+	bg.BorderSizePixel = 0
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.Parent = gui
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BackgroundColor3 = BAR_FILL
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.Parent = bg
+	return { gui = gui, fill = fill }
+end
+
+-- Drop shadows: pooled, client-only, anchored, no collision or queries. Black at 60 % transparency,
+-- footprint of the wall, offset +0.7 X and +0.7 Z (light from the top-left).
+local SHADOW_OFFSET_X, SHADOW_OFFSET_Z = 0.7, 0.7
+local SHADOW_Y = 0.06
+local SHADOW_THICKNESS = 0.1
+local SHADOW_TRANSPARENCY = 0.6
+
+local function makeShadow()
+	local p = Instance.new("Part")
+	p.Name = "PR_WallShadow"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.SmoothPlastic
+	p.Color = Color3.new(0, 0, 0)
+	p.Transparency = SHADOW_TRANSPARENCY
+	p.Size = Vector3.new(1, SHADOW_THICKNESS, 1)
+	return p
+end
+
+local function resetShadow(p)
+	p.Parent = nil
+end
+
 function WallRenderController:Init(registry)
 	self.Registry = registry
 	local pr = ReplicatedStorage:WaitForChild("PixelRoyale", 10)
@@ -174,11 +302,27 @@ function WallRenderController:Init(registry)
 	self.ReducedFlashing = false -- kept current by Start (Observe)
 	self.ShadowsOn = true
 	self.SpriteRate = 1
-	self.Walls = {}   -- wall part -> record
+	self.Walls = {}   -- wall part -> record (every tagged wall; GUIs only while shown)
 	self.Particles = {}
+	self.VisualFree = {}      -- visual key -> list of free visuals
+	self.VisualFreeCount = 0
+	self.BarFree = {}         -- free HP bars
 	self.Config = nil
 	self.Fx = nil
+	self.Sprites = nil
 	self.Debris = nil
+	self.ShadowPool = nil
+	-- Walls are shown by ViewCull (section 80): the group calls _show / _hide on the part.
+	self.Group = require(script.Parent.Parent.ViewCull).new({
+		name = "Walls",
+		perFrame = 4,
+		onShow = function(part)
+			self:_show(part)
+		end,
+		onHide = function(part)
+			self:_hide(part)
+		end,
+	})
 end
 
 function WallRenderController:Start()
@@ -206,6 +350,7 @@ function WallRenderController:Start()
 	end
 
 	self.Fx = fxFolder()
+	self.Sprites = spritesFolder()
 	self.Debris = self.Pool.new(makeDebris, resetDebris)
 
 	local tag = self.Constants.Tags.Wall or "PR_Wall"
@@ -226,6 +371,47 @@ function WallRenderController:Start()
 	RunService.RenderStepped:Connect(function(dt)
 		self:_update(dt)
 	end)
+
+	self:_bindDev()
+end
+
+-- Studio test function PlayerGui.PR_DevClient.WallStats (BindableFunction).
+function WallRenderController:Stats()
+	local walls, shown = 0, 0
+	for _ in pairs(self.Walls) do
+		walls += 1
+	end
+	for _ in pairs(self.Group.Shown) do
+		shown += 1
+	end
+	return { walls = walls, shown = shown, free = self.VisualFreeCount }
+end
+
+function WallRenderController:_bindDev()
+	if not RunService:IsStudio() then
+		return
+	end
+	local player = Players.LocalPlayer
+	local pg = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
+	if pg == nil then
+		return
+	end
+	local dev = pg:FindFirstChild("PR_DevClient")
+	if dev == nil then
+		dev = Instance.new("Folder")
+		dev.Name = "PR_DevClient"
+		dev.Parent = pg
+	end
+	local old = dev:FindFirstChild("WallStats")
+	if old then
+		old:Destroy()
+	end
+	local bf = Instance.new("BindableFunction")
+	bf.Name = "WallStats"
+	bf.OnInvoke = function()
+		return self:Stats()
+	end
+	bf.Parent = dev
 end
 
 -- Wall state helpers -------------------------------------------------------------
@@ -248,7 +434,8 @@ end
 -- Expected HP: maxHP * (sf + (1 - sf) * progress) while constructing (sf = startFraction, progress over BuildTime),
 -- otherwise maxHP. Damage state is HP / expected, so a fresh wall at 30 % HP is not shown as cracked.
 function WallRenderController:_expectedHP(part, maxHp: number): number
-	if maxHp <= 0 or not self:_isConstructing(part, workspace:GetServerTimeNow()) then
+	local serverNow = workspace:GetServerTimeNow()
+	if maxHp <= 0 or not self:_isConstructing(part, serverNow) then
 		return maxHp
 	end
 	local attrs = self.Constants.WallAttr
@@ -257,7 +444,7 @@ function WallRenderController:_expectedHP(part, maxHp: number): number
 	local sf = (type(def) == "table" and tonumber(def.startFraction)) or 0.3
 	local builtAt = tonumber(part:GetAttribute(attrs.BuiltAt)) or 0
 	local buildTime = tonumber(part:GetAttribute(attrs.BuildTime)) or 1
-	local progress = math.clamp((workspace:GetServerTimeNow() - builtAt) / buildTime, 0, 1)
+	local progress = math.clamp((serverNow - builtAt) / buildTime, 0, 1)
 	return maxHp * (sf + (1 - sf) * progress)
 end
 
@@ -277,32 +464,20 @@ function WallRenderController:_stateFor(part)
 	return FALLBACK_STATES[#FALLBACK_STATES].state
 end
 
--- Tracking -----------------------------------------------------------------------
-
-function WallRenderController:_makeBar(part)
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "PR_WallHP"
-	gui.Adornee = part
-	gui.Size = UDim2.fromOffset(60, 8)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, part.Size.Y / 2 + 0.8, 0)
-	gui.AlwaysOnTop = false
-	gui.LightInfluence = 0
-	gui.MaxDistance = MAX_DISTANCE
-	gui.Enabled = false
-	gui.Parent = part
-	local bg = Instance.new("Frame")
-	bg.BackgroundColor3 = BAR_BG
-	bg.BorderSizePixel = 0
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.Parent = gui
-	local fill = Instance.new("Frame")
-	fill.Name = "Fill"
-	fill.BackgroundColor3 = BAR_FILL
-	fill.BorderSizePixel = 0
-	fill.Size = UDim2.fromScale(1, 1)
-	fill.Parent = bg
-	return gui, fill
+-- Skin attribute into the record (also used by _skinFxAt while the wall is hidden).
+function WallRenderController:_readSkin(rec)
+	local skin = rec.part:GetAttribute(self.Constants.WallAttr.SkinId)
+	if type(skin) ~= "string" then
+		skin = "Default"
+	end
+	if rec.skin ~= skin then
+		rec.skin = skin
+		local amb = self.WallFx[skin] and self.WallFx[skin].ambient
+		rec.nextAmbient = os.clock() + (if amb then math.random() * ((amb.every and amb.every[2]) or 2) else 0)
+	end
 end
+
+-- Tracking -----------------------------------------------------------------------
 
 function WallRenderController:_addWall(part)
 	if not part:IsA("BasePart") or self.Walls[part] then
@@ -313,34 +488,23 @@ function WallRenderController:_addWall(part)
 	local rec = {
 		part = part,
 		trove = trove,
-		buildTrove = self.Trove.new(),
-		scaffolds = {},
-		flashes = {},
-		flashUntil = 0,
-		wasBuilding = false,
+		shown = false,
+		visual = nil,
+		bar = nil,
+		fillValue = nil,
+		shadow = nil,
 		state = nil,
 		lastHp = nil,
 		hpBarUntil = 0,
+		flashUntil = 0,
+		wasBuilding = false,
+		riseDue = false,      -- the first show after being placed plays the construction rise
 		skin = "Default",
 		isH = true,
-		anims = {},       -- { handle, n, fps } for every mounted sprite with more than one frame
+		sideFace = nil,
 		nextAmbient = 0,
 	}
 	self.Walls[part] = rec
-	trove:Add(rec.buildTrove)
-
-	local bar, fill = self:_makeBar(part)
-	trove:Add(bar)
-	rec.bar = bar
-	rec.fill = fill
-
-	-- Client-only drop shadow under the wall, pooled and released with the wall (Clean on untag / Destroying).
-	local shadow = self:_acquireShadow(part)
-	rec.shadow = shadow
-	trove:Add(function()
-		rec.shadow = nil
-		self:_releaseShadow(shadow)
-	end)
 
 	trove:Add(part.Destroying:Connect(function()
 		self:_removeWall(part)
@@ -349,31 +513,38 @@ function WallRenderController:_addWall(part)
 		self:_onHpChanged(rec)
 	end))
 	trove:Add(part:GetAttributeChangedSignal(attrs.Material):Connect(function()
-		self:_build(rec, false)
+		self:_onLookChanged(rec)
 	end))
 	trove:Add(part:GetAttributeChangedSignal(attrs.SkinId):Connect(function()
-		self:_build(rec, false)
+		self:_onLookChanged(rec)
 	end))
 
+	self:_readSkin(rec)
 	rec.lastHp = self:_hpValues(part)
-	rec.wasBuilding = self:_isConstructing(part, workspace:GetServerTimeNow())
-	self:_build(rec, rec.wasBuilding)
-	if rec.wasBuilding then
-		-- The one Build cue of a wall: at the moment it is placed. Walls that were there before stay silent.
+	local building = self:_isConstructing(part, workspace:GetServerTimeNow())
+	rec.wasBuilding = building
+	rec.riseDue = building
+	if building then
+		-- The one Build cue of a wall: at the moment it is placed, shown or not. Walls that were there before stay silent.
 		self.AudioCue.Play("Build_" .. cueMaterial(part:GetAttribute(attrs.Material)), part.Position)
 	end
+	local size = part.Size
+	self.Group:Add(part, part.Position, math.max(size.X, size.Z) * 0.5)
 end
 
 function WallRenderController:_removeWall(part)
 	local rec = self.Walls[part]
-	if rec then
-		self.Walls[part] = nil
-		if rec.skin ~= "Default" and self.WallFx[rec.skin] then
-			self:_pruneRecent(os.clock())
-			table.insert(self.Recent, { cf = part.CFrame, size = part.Size, skin = rec.skin, t = os.clock() })
-		end
-		rec.trove:Clean()
+	if not rec then
+		return
 	end
+	self.Group:Remove(part)
+	self:_hide(part) -- frees the visuals even if the group did not call onHide
+	self.Walls[part] = nil
+	if rec.skin ~= "Default" and self.WallFx[rec.skin] then
+		self:_pruneRecent(os.clock())
+		table.insert(self.Recent, { cf = part.CFrame, size = part.Size, skin = rec.skin, t = os.clock() })
+	end
+	rec.trove:Clean()
 end
 
 function WallRenderController:_pruneRecent(now)
@@ -405,32 +576,6 @@ function WallRenderController:_skinFxAt(pos)
 	return bestSkin and self.WallFx[bestSkin], bestSkin
 end
 
--- Drop shadows: pooled, client-only, anchored, no collision or queries. Black at 60 % transparency,
--- footprint of the wall, offset +0.7 X and +0.7 Z (light from the top-left).
-local SHADOW_OFFSET_X, SHADOW_OFFSET_Z = 0.7, 0.7
-local SHADOW_Y = 0.06
-local SHADOW_THICKNESS = 0.1
-local SHADOW_TRANSPARENCY = 0.6
-
-local function makeShadow()
-	local p = Instance.new("Part")
-	p.Name = "PR_WallShadow"
-	p.Anchored = true
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.CastShadow = false
-	p.Material = Enum.Material.SmoothPlastic
-	p.Color = Color3.new(0, 0, 0)
-	p.Transparency = SHADOW_TRANSPARENCY
-	p.Size = Vector3.new(1, SHADOW_THICKNESS, 1)
-	return p
-end
-
-local function resetShadow(p)
-	p.Parent = nil
-end
-
 function WallRenderController:_acquireShadow(part)
 	if not self.ShadowPool then
 		self.ShadowPool = self.Pool.new(makeShadow, resetShadow)
@@ -450,139 +595,377 @@ function WallRenderController:_releaseShadow(s)
 	end
 end
 
-function WallRenderController:_onHpChanged(rec)
-	local hp = self:_hpValues(rec.part)
-	local prev = rec.lastHp
-	rec.lastHp = hp
-	if prev ~= nil and hp < prev then
-		rec.hpBarUntil = os.clock() + HP_BAR_TIME
-	end
-	local state = self:_stateFor(rec.part)
-	if state ~= rec.state then
-		self:_build(rec, false)
-		rec.flashUntil = os.clock() + FLASH_HIT_TIME
-	end
-end
+-- Shown / hidden ----------------------------------------------------------------
 
--- Sprites ------------------------------------------------------------------------
-
-function WallRenderController:_surfaceGui(rec, normal, name)
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = name
-	gui.Face = normal
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = PIXELS_PER_STUD
-	gui.LightInfluence = 0
-	gui.AlwaysOnTop = false
-	gui.Parent = rec.part
-	rec.buildTrove:Add(gui)
-	local rise = Instance.new("Frame")
-	rise.Name = "Rise"
-	rise.BackgroundTransparency = 1
-	rise.BorderSizePixel = 0
-	rise.Size = UDim2.fromScale(1, 1)
-	rise.Parent = gui
-	-- White tint frame, hidden until a damage swap or the completion flash.
-	local flash = Instance.new("Frame")
-	flash.Name = "Flash"
-	flash.BackgroundColor3 = Color3.new(1, 1, 1)
-	flash.BackgroundTransparency = 0.4
-	flash.BorderSizePixel = 0
-	flash.Size = UDim2.fromScale(1, 1)
-	flash.ZIndex = 5
-	flash.Visible = false
-	flash.Parent = rise
-	table.insert(rec.flashes, flash)
-	return rise
-end
-
--- Builds (or rebuilds) every SurfaceGui of the wall for its material, skin and damage state.
--- animate = true plays the construction rise and shows the scaffold overlay.
-function WallRenderController:_build(rec, animate)
-	local part = rec.part
-	local attrs = self.Constants.WallAttr
-	local material = part:GetAttribute(attrs.Material)
-	if type(material) ~= "string" then
-		material = DEFAULT_MATERIAL
-	end
-	local skin = part:GetAttribute(attrs.SkinId)
-	if type(skin) ~= "string" then
-		skin = "Default"
-	end
-	local state = self:_stateFor(part)
-	local okF, faceSet = pcall(self.SpriteForge.BuildWallFace, material, skin, state)
-	local okC, capSet = pcall(self.SpriteForge.BuildWallCap, material, skin, state)
-	if not okF or not okC or type(faceSet) ~= "table" or type(capSet) ~= "table" then
-		warn("[WallRenderController] wall sprites failed: " .. tostring(faceSet) .. " / " .. tostring(capSet))
+-- ViewCull callback: the wall came into view. Takes a visual, a shadow and (on damage) an HP bar.
+function WallRenderController:_show(part)
+	local rec = self.Walls[part]
+	if not rec or rec.shown then
 		return
 	end
-
-	rec.state = state
-	rec.buildTrove:Clean()
-	rec.scaffolds = {}
-	rec.flashes = {}
-	rec.anims = {}
-	if rec.skin ~= skin then
-		rec.skin = skin
-		local amb = self.WallFx[skin] and self.WallFx[skin].ambient
-		rec.nextAmbient = os.clock() + (if amb then math.random() * ((amb.every and amb.every[2]) or 2) else 0)
-	end
-
-	local buildTime = tonumber(part:GetAttribute(attrs.BuildTime)) or RISE_MAX
-	local riseTime = if buildTime > 0 then math.min(RISE_MAX, buildTime) else RISE_MAX
+	rec.shown = true
 	local size = part.Size
-	local isH = size.X >= size.Z
-	rec.isH = isH
-	local along = if isH then size.X else size.Z
-	local thick = if isH then size.Z else size.X
-	local normals = if isH then { Enum.NormalId.Front, Enum.NormalId.Back } else { Enum.NormalId.Left, Enum.NormalId.Right }
-
-	for _, normal in ipairs(normals) do
-		local rise = self:_surfaceGui(rec, normal, "PR_WallFace")
-		local holder = Instance.new("Frame")
-		holder.BackgroundTransparency = 1
-		holder.BorderSizePixel = 0
-		holder.Size = UDim2.fromScale(1, 1)
-		holder.Parent = rise
-		self:_mount(rec, holder, faceSet)
-		local sc = makeScaffold(rise)
-		table.insert(rec.scaffolds, sc)
-		self:_rise(rise, animate, riseTime, faceSet.height)
-	end
-
-	local rise = self:_surfaceGui(rec, Enum.NormalId.Top, "PR_WallCap")
-	local holder = Instance.new("Frame")
-	holder.BackgroundTransparency = 1
-	holder.BorderSizePixel = 0
-	-- The Top SurfaceGui canvas is part Z wide and part X tall (readback: a V wall, long in Z, gives 40 x 6 px; an
-	-- H wall gives 6 x 40 px). The cap sprite is 40 x 6 (length x thickness): it fills a V canvas unrotated, and an H
-	-- canvas after a 90 degree turn, so the cap runs along the wall in both cases.
-	if isH then
-		holder.AnchorPoint = Vector2.new(0.5, 0.5)
-		holder.Position = UDim2.fromScale(0.5, 0.5)
-		holder.Size = UDim2.fromOffset(math.round(along * PIXELS_PER_STUD), math.round(thick * PIXELS_PER_STUD))
-		holder.Rotation = 90
-	else
-		holder.Size = UDim2.fromScale(1, 1)
-	end
-	holder.Parent = rise
-	self:_mount(rec, holder, capSet)
-	self:_rise(rise, animate, riseTime, capSet.height)
+	rec.isH = size.X >= size.Z
+	local cam = Workspace.CurrentCamera
+	rec.sideFace = sideFaceFor(rec.isH, part.Position, if cam then cam.CFrame.Position else part.Position, nil)
+	local building = self:_isConstructing(part, workspace:GetServerTimeNow())
+	rec.state = self:_stateFor(part)
+	rec.wasBuilding = building
+	local animate = rec.riseDue and building
+	rec.riseDue = false
+	rec.flashUntil = 0
+	rec.shadow = self:_acquireShadow(part)
+	self:_attachVisual(rec, animate)
 end
+
+-- ViewCull callback: the wall left the view. Everything the wall held goes back to its pool.
+function WallRenderController:_hide(part)
+	local rec = self.Walls[part]
+	if not rec or not rec.shown then
+		return
+	end
+	rec.shown = false
+	if rec.visual then
+		self:_releaseVisual(rec.visual)
+		rec.visual = nil
+	end
+	self:_releaseBar(rec)
+	if rec.shadow then
+		local s = rec.shadow
+		rec.shadow = nil
+		self:_releaseShadow(s)
+	end
+	rec.hpBarUntil = 0
+	rec.flashUntil = 0
+end
+
+-- HP bar -------------------------------------------------------------------------
+
+function WallRenderController:_acquireBar(rec)
+	local bar = table.remove(self.BarFree) or makeBar()
+	local part = rec.part
+	bar.gui.StudsOffsetWorldSpace = Vector3.new(0, part.Size.Y / 2 + 0.8, 0)
+	bar.gui.Parent = self.Sprites
+	bar.gui.Adornee = part
+	bar.gui.Enabled = true
+	rec.bar = bar
+	rec.fillValue = nil
+	self:_setBarFill(rec)
+end
+
+function WallRenderController:_releaseBar(rec)
+	local bar = rec.bar
+	if not bar then
+		return
+	end
+	rec.bar = nil
+	rec.fillValue = nil
+	bar.gui.Enabled = false
+	bar.gui.Adornee = nil
+	if #self.BarFree < BAR_FREE_MAX then
+		table.insert(self.BarFree, bar)
+	else
+		bar.gui:Destroy()
+	end
+end
+
+-- Writes the fill only when the fraction changed.
+function WallRenderController:_setBarFill(rec)
+	local hp, maxHp = self:_hpValues(rec.part)
+	if maxHp <= 0 then
+		return
+	end
+	local frac = math.clamp(hp / maxHp, 0, 1)
+	if frac ~= rec.fillValue then
+		rec.fillValue = frac
+		rec.bar.fill.Size = UDim2.fromScale(frac, 1)
+	end
+end
+
+-- Visuals ------------------------------------------------------------------------
 
 -- Mounts a wall sprite. An animated skin (several frames) gets every frame mounted at once (MountFrames) and is
 -- stepped by _update, which only toggles which frame is opaque, so the loop never flickers.
-function WallRenderController:_mount(rec, holder, set)
+function WallRenderController:_mount(visual, holder, set)
 	local frames = set.anims and set.anims.default
 	local n = if type(frames) == "table" then #frames else 1
 	if n > 1 and self.SpriteRenderer.MountFrames then
 		local stack = self.SpriteRenderer.MountFrames(holder, set, "default")
-		rec.buildTrove:Add(stack)
+		table.insert(visual.handles, stack)
 		local fps = (type(set.fps) == "table" and set.fps.default) or 8
-		table.insert(rec.anims, { handle = stack, n = n, fps = fps })
+		table.insert(visual.anims, { handle = stack, n = n, fps = fps, last = nil })
 		return
 	end
-	rec.buildTrove:Add(self.SpriteRenderer.Mount(holder, set, "default", 1))
+	table.insert(visual.handles, self.SpriteRenderer.Mount(holder, set, "default", 1))
+end
+
+-- One wall visual: cap (Top) and long side, both parented to PR_Sprites and not yet adorned.
+function WallRenderController:_newVisual(material, skin, state, isH, along, thick)
+	local okF, faceSet = pcall(self.SpriteForge.BuildWallFace, material, skin, state)
+	local okC, capSet = pcall(self.SpriteForge.BuildWallCap, material, skin, state)
+	if not okF or not okC or type(faceSet) ~= "table" or type(capSet) ~= "table" then
+		warn("[WallRenderController] wall sprites failed: " .. tostring(faceSet) .. " / " .. tostring(capSet))
+		return nil
+	end
+	local visual = {
+		key = "",
+		isH = isH,
+		gen = 0,            -- bumped on release: a rise task of an older use stops
+		sideH = faceSet.height,
+		capH = capSet.height,
+		handles = {},
+		anims = {},
+		flashes = {},
+	}
+
+	local side = newGui("PR_WallFace", if isH then Enum.NormalId.Back else Enum.NormalId.Right, self.Sprites)
+	local sideRise = newRise(side)
+	table.insert(visual.flashes, newFlash(sideRise))
+	local sideHolder = newHolder(sideRise)
+	self:_mount(visual, sideHolder, faceSet)
+	visual.scaffold = makeScaffold(sideRise)
+	visual.sideGui = side
+	visual.sideRise = sideRise
+
+	-- The cap canvas is part Z wide and part X tall for an H wall; the cap sprite (40 x 6) is turned 90 degrees
+	-- there so it runs along the wall. A V canvas is already right, so the cap is not turned.
+	local cap = newGui("PR_WallCap", Enum.NormalId.Top, self.Sprites)
+	local capRise = newRise(cap)
+	table.insert(visual.flashes, newFlash(capRise))
+	local capHolder = newHolder(capRise)
+	if isH then
+		capHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+		capHolder.Position = UDim2.fromScale(0.5, 0.5)
+		capHolder.Size = UDim2.fromOffset(math.round(along * PIXELS_PER_STUD), math.round(thick * PIXELS_PER_STUD))
+		capHolder.Rotation = 90
+	end
+	self:_mount(visual, capHolder, capSet)
+	visual.capGui = cap
+	visual.capRise = capRise
+	visual.capHolder = capHolder
+	return visual
+end
+
+function WallRenderController:_takeVisual(key, material, skin, state, isH, along, thick)
+	local list = self.VisualFree[key]
+	if list and #list > 0 then
+		self.VisualFreeCount -= 1
+		return table.remove(list)
+	end
+	local visual = self:_newVisual(material, skin, state, isH, along, thick)
+	if visual then
+		visual.key = key
+	end
+	return visual
+end
+
+function WallRenderController:_destroyVisual(visual)
+	for _, h in ipairs(visual.handles) do
+		h:Destroy()
+	end
+	visual.handles = {}
+	visual.anims = {}
+	visual.sideGui:Destroy()
+	visual.capGui:Destroy()
+end
+
+-- Back to the pool: GUIs off and unadorned, rise at 0, flash and scaffold hidden, every rise task stopped.
+function WallRenderController:_releaseVisual(visual)
+	visual.gen += 1
+	visual.sideGui.Enabled = false
+	visual.capGui.Enabled = false
+	visual.sideGui.Adornee = nil
+	visual.capGui.Adornee = nil
+	visual.sideRise.Position = UDim2.fromOffset(0, 0)
+	visual.capRise.Position = UDim2.fromOffset(0, 0)
+	visual.scaffold.Visible = false
+	for _, f in ipairs(visual.flashes) do
+		f.Visible = false
+	end
+	local list = self.VisualFree[visual.key]
+	if not list then
+		list = {}
+		self.VisualFree[visual.key] = list
+	end
+	if #list < VISUAL_FREE_PER_KEY and self.VisualFreeCount < VISUAL_FREE_TOTAL then
+		table.insert(list, visual)
+		self.VisualFreeCount += 1
+	else
+		self:_destroyVisual(visual)
+	end
+end
+
+-- Gives a shown wall its visual (key = material | skin | state | orientation) and adorns it.
+function WallRenderController:_attachVisual(rec, animate)
+	local part = rec.part
+	local attrs = self.Constants.WallAttr
+	local size = part.Size
+	local along = if rec.isH then size.X else size.Z
+	local thick = if rec.isH then size.Z else size.X
+	local material = part:GetAttribute(attrs.Material)
+	if type(material) ~= "string" then
+		material = DEFAULT_MATERIAL
+	end
+	local key = material .. "|" .. rec.skin .. "|" .. rec.state .. "|" .. (if rec.isH then "H" else "V")
+	local visual = self:_takeVisual(key, material, rec.skin, rec.state, rec.isH, along, thick)
+	if not visual then
+		return
+	end
+	rec.visual = visual
+	if rec.isH then
+		visual.capHolder.Size = UDim2.fromOffset(math.round(along * PIXELS_PER_STUD), math.round(thick * PIXELS_PER_STUD))
+	end
+	visual.sideGui.Face = rec.sideFace
+	visual.sideGui.Adornee = part
+	visual.capGui.Adornee = part
+	visual.sideGui.Enabled = true
+	visual.capGui.Enabled = true
+	local buildTime = tonumber(part:GetAttribute(attrs.BuildTime)) or RISE_MAX
+	local riseTime = if buildTime > 0 then math.min(RISE_MAX, buildTime) else RISE_MAX
+	self:_rise(visual, animate, riseTime)
+end
+
+-- Swaps the visual after a look or damage-state change (no rise).
+function WallRenderController:_refreshVisual(rec)
+	if rec.visual then
+		self:_releaseVisual(rec.visual)
+		rec.visual = nil
+	end
+	rec.state = self:_stateFor(rec.part)
+	self:_attachVisual(rec, false)
+end
+
+-- Construction rise: Quad Out over riseTime, stepped per frame at RISE_FPS, offsets rounded to whole
+-- sprite pixels so the content stays crisp. The task stops as soon as its visual has been released.
+function WallRenderController:_rise(visual, animate, riseTime)
+	visual.sideRise.Position = UDim2.fromOffset(0, if animate then visual.sideH else 0)
+	visual.capRise.Position = UDim2.fromOffset(0, if animate then visual.capH else 0)
+	if not animate then
+		return
+	end
+	local gen = visual.gen
+	local sideH, capH = visual.sideH, visual.capH
+	local frames = math.max(2, math.round(riseTime * RISE_FPS))
+	task.spawn(function()
+		for f = 1, frames do
+			task.wait(riseTime / frames)
+			if visual.gen ~= gen then
+				return
+			end
+			local t = f / frames
+			local eased = 1 - (1 - t) * (1 - t)
+			visual.sideRise.Position = UDim2.fromOffset(0, math.round(sideH * (1 - eased)))
+			visual.capRise.Position = UDim2.fromOffset(0, math.round(capH * (1 - eased)))
+		end
+	end)
+end
+
+-- Events from the wall part ------------------------------------------------------
+
+function WallRenderController:_onHpChanged(rec)
+	local part = rec.part
+	local hp = self:_hpValues(part)
+	local prev = rec.lastHp
+	rec.lastHp = hp
+	if not rec.shown then
+		-- A hidden wall only remembers its HP; its state is worked out again on show.
+		return
+	end
+	if prev ~= nil and hp < prev then
+		rec.hpBarUntil = os.clock() + HP_BAR_TIME
+		if not rec.bar then
+			self:_acquireBar(rec)
+		end
+	end
+	if rec.bar then
+		self:_setBarFill(rec)
+	end
+	if self:_stateFor(part) ~= rec.state then
+		self:_refreshVisual(rec)
+		rec.flashUntil = os.clock() + FLASH_HIT_TIME
+	end
+end
+
+function WallRenderController:_onLookChanged(rec)
+	self:_readSkin(rec)
+	if rec.shown then
+		self:_refreshVisual(rec)
+	end
+end
+
+-- Update loop: only shown walls ---------------------------------------------------
+
+function WallRenderController:_update(dt)
+	self:_stepParticles(dt)
+	local now = os.clock()
+	local serverNow = workspace:GetServerTimeNow()
+	local blink = self.ReducedFlashing or math.floor(now / SCAFFOLD_HALF_PERIOD) % 2 == 0 -- reduced flashing: steady scaffold
+	local cam = Workspace.CurrentCamera
+	local camPos = cam and cam.CFrame.Position
+	self.AmbientTokens = math.min(AMBIENT_BURST, self.AmbientTokens + AMBIENT_RATE * dt)
+	-- Reduced flashing: the white flash becomes a faint steady tint over the same time.
+	local flashAlpha = if self.ReducedFlashing then 0.8 else 0.4
+	for part in pairs(self.Group.Shown) do
+		local rec = self.Walls[part]
+		if rec then
+			self:_updateShown(rec, now, serverNow, blink, camPos, flashAlpha)
+		end
+	end
+end
+
+function WallRenderController:_updateShown(rec, now, serverNow, blink, camPos, flashAlpha)
+	local part = rec.part
+	local visual = rec.visual
+	if visual and #visual.anims > 0 and camPos and (part.Position - camPos).Magnitude < ANIM_DISTANCE then
+		for _, a in ipairs(visual.anims) do
+			local f = math.floor(now * a.fps * self.SpriteRate) % a.n + 1 -- PixelArt setting: 0 = still
+			if f ~= a.last then
+				a.last = f
+				a.handle:SetFrame("default", f)
+			end
+		end
+	end
+	self:_ambient(rec, now, camPos)
+
+	-- Scaffold and rise belong to construction only: a damaged finished wall never heals, so it must not blink forever.
+	local building = self:_isConstructing(part, serverNow)
+	if rec.wasBuilding and not building then
+		-- Construction finished: completion flash, landing dust, and the damage sprite for the real HP.
+		rec.flashUntil = now + FLASH_DONE_TIME
+		self:_landDust(part)
+		if self:_stateFor(part) ~= rec.state then
+			self:_refreshVisual(rec)
+		end
+	end
+	rec.wasBuilding = building
+
+	visual = rec.visual
+	if visual then
+		local showScaffold = building and blink
+		if visual.scaffold.Visible ~= showScaffold then
+			visual.scaffold.Visible = showScaffold
+		end
+		local flashOn = now < rec.flashUntil
+		for _, f in ipairs(visual.flashes) do
+			if f.Visible ~= flashOn then
+				f.Visible = flashOn
+			end
+			if f.BackgroundTransparency ~= flashAlpha then
+				f.BackgroundTransparency = flashAlpha
+			end
+		end
+		if camPos then
+			local face = sideFaceFor(rec.isH, part.Position, camPos, rec.sideFace)
+			if face ~= rec.sideFace then
+				rec.sideFace = face
+				visual.sideGui.Face = face
+			end
+		end
+	end
+
+	if rec.bar and now >= rec.hpBarUntil then
+		self:_releaseBar(rec)
+	end
 end
 
 -- Ambient skin particles (Epic and up): now and then at a random spot on the face the camera sees.
@@ -617,80 +1000,6 @@ function WallRenderController:_ambient(rec, now, camPos)
 	local side = if (if rec.isH then lc.Z else lc.X) >= 0 then 1 else -1
 	local off = if rec.isH then Vector3.new(t, y, side * (halfThick + 0.3)) else Vector3.new(side * (halfThick + 0.3), y, t)
 	pcall(fxMod.PlayWorld, cf:PointToWorldSpace(off), amb.spec, { maxDistance = AMBIENT_DISTANCE + 20 })
-end
-
--- Construction rise: Quad Out over riseTime, stepped per frame at RISE_FPS, offsets rounded to whole
--- sprite pixels so the content stays crisp. pixelH = sprite height in pixels (= canvas pixels).
-function WallRenderController:_rise(rise, animate, riseTime, pixelH)
-	if not animate then
-		return
-	end
-	rise.Position = UDim2.fromOffset(0, pixelH)
-	local frames = math.max(2, math.round(riseTime * RISE_FPS))
-	task.spawn(function()
-		for f = 1, frames do
-			task.wait(riseTime / frames)
-			if rise.Parent == nil then
-				return
-			end
-			local t = f / frames
-			local eased = 1 - (1 - t) * (1 - t)
-			rise.Position = UDim2.fromOffset(0, math.round(pixelH * (1 - eased)))
-		end
-		if rise.Parent ~= nil then
-			rise.Position = UDim2.fromOffset(0, 0)
-		end
-	end)
-end
-
--- Update loop: scaffold blink while building, HP bar visibility -----------------
-
-function WallRenderController:_update(dt)
-	self:_stepParticles(dt)
-	local now = os.clock()
-	local serverNow = workspace:GetServerTimeNow()
-	local blink = self.ReducedFlashing or math.floor(now / SCAFFOLD_HALF_PERIOD) % 2 == 0 -- reduced flashing: steady scaffold
-	local cam = Workspace.CurrentCamera
-	local camPos = cam and cam.CFrame.Position
-	self.AmbientTokens = math.min(AMBIENT_BURST, self.AmbientTokens + AMBIENT_RATE * dt)
-	for part, rec in pairs(self.Walls) do
-		if #rec.anims > 0 and camPos and (part.Position - camPos).Magnitude < ANIM_DISTANCE then
-			for _, a in ipairs(rec.anims) do
-				a.handle:SetFrame("default", math.floor(now * a.fps * self.SpriteRate) % a.n + 1) -- PixelArt setting: 0 = still
-			end
-		end
-		self:_ambient(rec, now, camPos)
-		local hp, maxHp = self:_hpValues(part)
-		-- Scaffold and rise belong to construction only: a damaged finished wall never heals, so it must not blink forever.
-		local building = self:_isConstructing(part, serverNow)
-		if rec.wasBuilding and not building then
-			-- Construction finished: completion flash, landing dust, and the damage sprite for the real HP.
-			rec.flashUntil = now + FLASH_DONE_TIME
-			self:_landDust(part)
-			if self:_stateFor(part) ~= rec.state then
-				self:_build(rec, false)
-			end
-		end
-		rec.wasBuilding = building
-		local show = building and blink
-		for _, sc in ipairs(rec.scaffolds) do
-			sc.Visible = show
-		end
-		local flashOn = now < rec.flashUntil
-		-- Reduced flashing: the white flash becomes a faint steady tint over the same time.
-		local flashAlpha = if self.ReducedFlashing then 0.8 else 0.4
-		for _, f in ipairs(rec.flashes) do
-			f.Visible = flashOn
-			if f.BackgroundTransparency ~= flashAlpha then
-				f.BackgroundTransparency = flashAlpha
-			end
-		end
-		local showBar = now < rec.hpBarUntil
-		rec.bar.Enabled = showBar
-		if showBar and maxHp > 0 then
-			rec.fill.Size = UDim2.fromScale(math.clamp(hp / maxHp, 0, 1), 1)
-		end
-	end
 end
 
 -- Debris ---------------------------------------------------------------------------
@@ -840,7 +1149,6 @@ function WallRenderController:_hit(pos, material)
 		end)
 	end
 end
-
 
 function WallRenderController:_onCombatFx(kind, data)
 	if type(data) ~= "table" or typeof(data.pos) ~= "Vector3" then
